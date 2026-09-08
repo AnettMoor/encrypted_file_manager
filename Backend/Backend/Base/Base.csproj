@@ -1,0 +1,30 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <Content Include="Base.Contracts.Domain\Base.Contracts.Domain.csproj" />
+      <Content Include="Base.DAL.Contracts\Base.DAL.Contracts.csproj" />
+      <Content Include="Base.DAL.EF\Base.DAL.EF.csproj" />
+      <Content Include="Base.Domain\Base.Domain.csproj" />
+      <Content Include="Base.Helpers\Base.Helpers.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="..\Api\Api.csproj" />
+      <ProjectReference Include="..\Application\Application.csproj" />
+      <ProjectReference Include="..\Domain\Domain.csproj" />
+      <ProjectReference Include="..\Infrastructure\Infrastructure.csproj" />
+      <ProjectReference Include="..\WebApp\WebApp.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.12" />
+      <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.22.0" />
+    </ItemGroup>
+
+</Project>
