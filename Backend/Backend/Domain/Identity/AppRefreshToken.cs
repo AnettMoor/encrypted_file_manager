@@ -1,7 +1,7 @@
 using System.ComponentModel.DataAnnotations;
-using Base.Base.Domain;
+using Base.Domain;
 
-namespace Domain.Identity;
+namespace App.Domain.Identity;
 
 public class AppRefreshToken : BaseEntity
 {
