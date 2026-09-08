@@ -1,5 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using Base.Domain;
+using Base.Base.Domain;
 
 namespace Domain.Identity;
 
