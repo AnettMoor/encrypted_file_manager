@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 
-namespace App.Domain.Identity;
+namespace Domain.Identity;
 
 /// <summary>
 /// FK relationships configured via Fluent API in AppDbContext.OnModelCreating.
