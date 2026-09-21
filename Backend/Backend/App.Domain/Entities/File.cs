@@ -12,8 +12,6 @@ public class File : BaseEntity, ISoftDelete
     public Guid AppUserId { get; set; } //owner
     public AppUser? User { get; set; }
     
-    [Required]
-    public string UnencryptedFileName { get; set; } = null!;
     // Encrypted filename
     // using byte[] to store data as raw binary bytes, which AES-GCM produces
     [Required]

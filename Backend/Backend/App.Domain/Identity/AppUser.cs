@@ -11,10 +11,7 @@ public class AppUser : IdentityUser<Guid>
     public string? LastName { get; set; }
     
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-
-    public ICollection<Person>? Persons { get; set; }
     
     public ICollection<AppRefreshToken>? RefreshTokens { get; set; }
     
-    public ICollection<License>? Licenses { get; set; }
 }
