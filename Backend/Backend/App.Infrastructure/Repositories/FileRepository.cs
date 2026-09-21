@@ -3,7 +3,7 @@ using Base.Infrastructure.Contracts;
 
 namespace App.Infrastructure.Repositories;
 
-public class Filerepository : IBaseRepository<File, File, AppDbContext>, IFileRepository
+public class FileRepository : IBaseRepository<File, File, AppDbContext>, IFileRepository
 {
     
 }
