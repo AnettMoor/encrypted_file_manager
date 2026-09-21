@@ -8,11 +8,11 @@
 
     <ItemGroup>
       <Folder Include="Migrations\" />
-      <Folder Include="Repositories\" />
       <Folder Include="Services\" />
     </ItemGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\App.Domain\App.Domain.csproj" />
       <ProjectReference Include="..\Base.Infrastructure.Contracts\Base.Infrastructure.Contracts.csproj" />
     </ItemGroup>
 
