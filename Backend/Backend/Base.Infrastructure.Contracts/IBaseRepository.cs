@@ -1,5 +1,4 @@
 using Base.Contracts.Domain;
-using Base.Domain;
 
 namespace Base.Infrastructure.Contracts;
 

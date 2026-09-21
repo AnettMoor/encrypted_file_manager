@@ -50,11 +50,12 @@ public class BaseRepository<TKey, TDALEntity, TDomainEntity, TDbContext> : IBase
         }
         
         // Company-level IDOR: filter by CompanyId if entity implements ICompanyEntity
+        /*
         if (companyId.HasValue && typeof(ICompanyEntity).IsAssignableFrom(typeof(TDomainEntity)))
         {
             query = query.Where(e => ((ICompanyEntity)e).CompanyId == companyId.Value);
         }
-
+        */
         return query;
     }
     
