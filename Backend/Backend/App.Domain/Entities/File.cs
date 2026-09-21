@@ -4,16 +4,21 @@ namespace App.Domain.Entities;
 
 public class File : BaseEntity, ISoftDelete
 {
+    // Soft delete
     public string? DeletedBy { get; set; }
     public DateTime? DeletedAt { get; set; }
-    public bool IsDeleted { get; }
+    
+    public bool IsDeleted => DeletedAt.HasValue;
+    
     public void SoftDelete(string deletedBy)
     {
-        throw new NotImplementedException();
+        DeletedBy = deletedBy;
+        DeletedAt = DateTime.UtcNow;
     }
 
     public void Restore()
     {
-        throw new NotImplementedException();
+        DeletedBy = null;
+        DeletedAt = null;
     }
 }
