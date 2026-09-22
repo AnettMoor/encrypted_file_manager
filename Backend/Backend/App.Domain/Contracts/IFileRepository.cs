@@ -1,10 +1,11 @@
+using App.Domain.Entities;
 using Base.Infrastructure.Contracts;
 
 namespace App.Domain.Contracts;
 
-public class IFileRepository : IBaseRepository<File>
+public interface IFileRepository : IBaseRepository<FileEntity>
 {
-    Task<File?> GetByNameAsync(string name);
-    Task<IEnumerable<File>> SearchAsync(string? searchTerm);
-    Task<File?> GetByIdTrackingAsync(Guid id);
+    Task<FileEntity> GetByIdTrackingAsync(Guid id);
+    Task<IEnumerable<FileEntity>> GetAllAsync(Guid appUserId);
+    Task<IEnumerable<FileEntity>> GetAllDeletedAsync(Guid appUserId);
 }

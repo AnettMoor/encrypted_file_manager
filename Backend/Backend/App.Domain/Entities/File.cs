@@ -5,7 +5,7 @@ using Base.Domain;
 
 namespace App.Domain.Entities;
 
-public class File : BaseEntity, ISoftDelete
+public class FileEntity : BaseEntity, ISoftDelete
 {
     // Ownership
     [Required] 

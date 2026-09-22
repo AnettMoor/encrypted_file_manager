@@ -10,7 +10,6 @@
       <ProjectReference Include="..\Base.Domain\Base.Domain.csproj" />
       <ProjectReference Include="..\Base.Helpers\Base.Helpers.csproj" />
       <ProjectReference Include="..\Base.Infrastructure.Contracts\Base.Infrastructure.Contracts.csproj" />
-      <ProjectReference Include="..\WebApp\WebApp.csproj" />
     </ItemGroup>
 
     <ItemGroup>
