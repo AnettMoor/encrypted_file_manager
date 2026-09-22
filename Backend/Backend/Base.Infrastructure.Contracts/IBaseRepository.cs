@@ -22,4 +22,6 @@ public interface IBaseRepository<in TKey, TEntity>
     
     void Remove(TEntity entity);
     Task RemoveAsync(TKey id, TKey appUserId = default!, Guid? companyId = null);
+    
+    Task<int> SaveChangesAsync();
 }

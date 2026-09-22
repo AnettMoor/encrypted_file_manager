@@ -8,4 +8,5 @@ public interface IFileRepository : IBaseRepository<FileEntity>
     Task<FileEntity> GetByIdTrackingAsync(Guid id);
     Task<IEnumerable<FileEntity>> GetAllAsync(Guid appUserId);
     Task<IEnumerable<FileEntity>> GetAllDeletedAsync(Guid appUserId);
+    Task<FileEntity?> GetDeletedByIdTrackingAsync(Guid id);
 }

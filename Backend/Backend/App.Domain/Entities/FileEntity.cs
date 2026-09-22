@@ -48,7 +48,6 @@ public class FileEntity : BaseEntity, ISoftDelete
     [Required]
     public byte[] ContentTag { get; set; } = null!;
     
-    
     // Soft delete
     public string? DeletedBy { get; set; }
     public DateTime? DeletedAt { get; set; }

@@ -36,5 +36,13 @@ public class FileRepository
             .Where(x => x.IsDeleted)
             .ToListAsync();
     }
+    
+    public async Task<FileEntity?> GetDeletedByIdTrackingAsync(Guid id)
+    {
+        return await RepositoryDbSet
+            .IgnoreQueryFilters()
+            .AsTracking()
+            .SingleOrDefaultAsync(x => x.Id == id && x.IsDeleted);
+    }
 }
 

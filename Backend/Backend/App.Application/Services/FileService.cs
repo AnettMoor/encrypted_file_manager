@@ -19,12 +19,12 @@ public class FileService : IFileService
 
     public async Task<FileEntity?> GetByIdAsync(Guid id)
     {
-        var file = await _fileRepository.GetByIdTrackingAsync(id);
-        
-        return file;
+        return await _fileRepository.GetByIdTrackingAsync(id);
     }
 
-    public async Task<IEnumerable<FileEntity>> SearchByNameAsync(string searchTerm, Guid appUserId)
+    public async Task<IEnumerable<FileEntity>> SearchByNameAsync(
+        string searchTerm,
+        Guid appUserId)
     {
         var files = await _fileRepository.GetAllAsync(appUserId);
 
@@ -47,27 +47,31 @@ public class FileService : IFileService
 
         return results;
     }
-    
+
     public async Task<IEnumerable<FileEntity>> GetAllAsync(Guid appUserId)
     {
         return await _fileRepository.GetAllAsync(appUserId);
     }
-    
-    public async Task<IEnumerable<FileEntity>> GetAllDeletedAsync(Guid appUserId)
+
+    public async Task<IEnumerable<FileEntity>> GetAllDeletedAsync(
+        Guid appUserId)
     {
         return await _fileRepository.GetAllDeletedAsync(appUserId);
     }
 
-    
-    public async Task<FileEntity> CreateAsync(Guid appUserId, string fileName,
+    public async Task<FileEntity> CreateAsync(
+        Guid appUserId,
+        string fileName,
         byte[] fileContent,
         string contentType,
         string storageKey,
         string createdBy)
-
     {
-        var encryptedFileName = _encryptionService.Encrypt(fileName);
-        var encryptedContent = _encryptionService.Encrypt(fileContent);
+        var encryptedFileName =
+            _encryptionService.Encrypt(fileName);
+
+        var encryptedContent =
+            _encryptionService.Encrypt(fileContent);
 
         var file = new FileEntity
         {
@@ -75,23 +79,152 @@ public class FileService : IFileService
 
             AppUserId = appUserId,
 
-            EncryptedFileName = encryptedFileName.Ciphertext,
-            FileNameNonce = encryptedFileName.Nonce,
-            FileNameTag = encryptedFileName.Tag,
+            CreatedAt = DateTime.UtcNow,
+            CreatedBy = createdBy,
 
-            FileSize = fileContent.Length,
-            ContentType = contentType,
+            EncryptedFileName =
+                encryptedFileName.Ciphertext,
 
-            StorageKey = storageKey,
-            
-            ContentNonce = encryptedContent.Nonce,
-            ContentTag = encryptedContent.Tag
+            FileNameNonce =
+                encryptedFileName.Nonce,
+
+            FileNameTag =
+                encryptedFileName.Tag,
+
+            FileSize =
+                fileContent.Length,
+
+            ContentType =
+                contentType,
+
+            StorageKey =
+                storageKey,
+
+            ContentNonce =
+                encryptedContent.Nonce,
+
+            ContentTag =
+                encryptedContent.Tag
         };
+
+        // TODO:
+        // Write encryptedContent.Ciphertext to
+        // your actual file storage using storageKey.
 
         _fileRepository.Add(file);
 
+        await _fileRepository.SaveChangesAsync();
+
         return file;
     }
-    
-    //updateasync
+
+    public async Task<FileEntity> UpdateAsync(
+        Guid id,
+        string newFileName,
+        byte[] newFileContent,
+        string contentType,
+        string updatedBy)
+    {
+        var file =
+            await _fileRepository.GetByIdTrackingAsync(id);
+
+        if (file == null)
+        {
+            throw new InvalidOperationException(
+                "File not found");
+        }
+
+        var encryptedFileName =
+            _encryptionService.Encrypt(newFileName);
+
+        var encryptedContent =
+            _encryptionService.Encrypt(newFileContent);
+
+        // Update encrypted filename
+        file.EncryptedFileName =
+            encryptedFileName.Ciphertext;
+
+        file.FileNameNonce =
+            encryptedFileName.Nonce;
+
+        file.FileNameTag =
+            encryptedFileName.Tag;
+
+        // Update file metadata
+        file.FileSize =
+            newFileContent.Length;
+
+        file.ContentType =
+            contentType;
+
+        // Update encrypted content metadata
+        file.ContentNonce =
+            encryptedContent.Nonce;
+
+        file.ContentTag =
+            encryptedContent.Tag;
+
+        // Update audit information
+        file.UpdatedAt =
+            DateTime.UtcNow;
+
+        file.UpdatedBy =
+            updatedBy;
+
+        // TODO:
+        // Write encryptedContent.Ciphertext to
+        // your actual file storage using file.StorageKey.
+
+        await _fileRepository.SaveChangesAsync();
+
+        return file;
+    }
+
+    public async Task DeleteAsync(
+        Guid id,
+        string deletedBy)
+    {
+        var file =
+            await _fileRepository.GetByIdTrackingAsync(id);
+
+        if (file == null)
+        {
+            throw new InvalidOperationException(
+                "File not found");
+        }
+
+        file.SoftDelete(deletedBy);
+
+        file.UpdatedAt =
+            DateTime.UtcNow;
+
+        file.UpdatedBy =
+            deletedBy;
+
+        await _fileRepository.SaveChangesAsync();
+    }
+
+    public async Task RestoreAsync(
+        Guid id,
+        string restoredBy)
+    {
+        var file =
+            await _fileRepository.GetDeletedByIdTrackingAsync(id);
+
+        if (file == null)
+        {
+            throw new InvalidOperationException(
+                "File not found or not deleted");
+        }
+
+        file.Restore();
+
+        file.UpdatedAt =
+            DateTime.UtcNow;
+
+        file.UpdatedBy =
+            restoredBy;
+
+        await _fileRepository.SaveChangesAsync();
+    }
 }

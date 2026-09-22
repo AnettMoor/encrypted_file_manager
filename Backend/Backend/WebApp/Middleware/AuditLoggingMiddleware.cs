@@ -1,8 +1,6 @@
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
-using App.Application.DTOs;
-using App.Application.Interfaces;
 
 namespace WebApp.Middleware;
 

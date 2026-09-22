@@ -118,4 +118,9 @@ public class BaseRepository<TKey, TDALEntity, TDomainEntity, TDbContext> : IBase
         if (entity != null)
             Remove(entity);
     }
+    
+    public async Task<int> SaveChangesAsync()
+    {
+        return await RepositoryDbContext.SaveChangesAsync();
+    }
 }
