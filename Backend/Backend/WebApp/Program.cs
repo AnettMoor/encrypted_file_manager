@@ -187,7 +187,7 @@ builder.Services.AddScoped<App.Application.Interfaces.IRequestContextProvider, W
 builder.Services.AddScoped<App.Domain.Contracts.IRefreshTokenRepository, App.Infrastructure.Repositories.RefreshTokenRepository>();
 
 // Register application services
-builder.Servicepplication.Interfaces.IFileService, App.Application.Services.TenantService>();
+builder.ServiceApplication.Interfaces.IFileService, App.Application.Services.TenantService>();
 builder.Services.AddScoped<App.Domain.Contracts.IAuthService, App.Infrastructure.Services.AuthService>();s.AddScoped<App.A
 
 // ==============================================
@@ -298,19 +298,13 @@ static void SetupAppData(IApplicationBuilder app, IWebHostEnvironment env, IConf
     if (configuration.GetValue<bool>("DataInitialization:SeedIdentity"))
     {
         logger.LogInformation("SeedIdentity");
-        AppDataInit.SeedIdentity(userManager, roleManager);
+        AppDataInit.SeedIdentity();
     }
 
     if (configuration.GetValue<bool>("DataInitialization:SeedData"))
     {
         logger.LogInformation("SeedData");
         AppDataInit.SeedAppData(context);
-    }
-
-    if (configuration.GetValue<bool>("DataInitialization:SeedAppUserCompanies"))
-    {
-        logger.LogInformation("SeedAppUserCompanies");
-        AppDataInit.SeedAppUserCompanies(context);
     }
 }
 

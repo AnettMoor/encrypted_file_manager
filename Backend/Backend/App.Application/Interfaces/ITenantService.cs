@@ -9,7 +9,5 @@ public interface ITenantService
     Task<Guid?> ResolveTenantIdFromSlugAsync(string slug);
     Task<Guid?> ResolveTenantIdFromHostAsync(string host);
     void SetCurrentTenant(Guid tenantId);
-    Task<bool> IsUserInCompanyAsync(Guid companyId, Guid userId);
-    Task<bool> IsUserCompanyOwnerAsync(Guid companyId, Guid userId);
     Guid? GetCurrentUserId();
 }
