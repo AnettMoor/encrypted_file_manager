@@ -95,19 +95,19 @@ database, Docker / Docker Compose for local orchestration.
    POSTGRES_USER=postgres
    POSTGRES_PASSWORD=<choose_a_local_password>
    JWT_KEY=<a_random_32+_byte_secret>
-   JWT_ISSUER=localhost
-   JWT_AUDIENCE=localhost
+   JWT_ISSUER=EncryptedFileManager
+   JWT_AUDIENCE=EncryptedFileManagerUsers
+   ENCRYPTION_KEY=<a_random_32_byte_key>
    ```
 
-2. Start all services (API, frontend, PostgreSQL):
+2. Start all services (API + PostgreSQL):
 
    ```bash
    docker compose up --build
    ```
 
 3. The services will be available at:
-  - Frontend: `http://localhost:5173`
-  - API: `https://localhost:5001`
+  - API: `http://localhost:5001`
   - PostgreSQL: `localhost:5432` (for inspection with a DB client)
 
 4. Stop and remove containers:
@@ -129,20 +129,13 @@ docker compose up postgres
 **Backend:**
 
 ```bash
-cd server
+cd Backend/Backend/WebApp
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Database=securefilemanager;Username=postgres;Password=<your_password>"
-dotnet user-secrets set "JWT:key" "<a_random_32+_byte_secret>"
+dotnet user-secrets set "JWT:Key" "<a_random_32+_byte_secret>"
+dotnet user-secrets set "Encryption:Key" "<a_random_32_byte_key>"
 dotnet ef database update
 dotnet dev-certs https --trust
 dotnet run
-```
-
-**Frontend:**
-
-```bash
-cd client
-npm install
-npm run dev
 ```
 
 ### Notes
