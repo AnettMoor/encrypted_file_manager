@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using App.Application.DTOs;
+using App.Application.Interfaces;
 
 namespace WebApp.Middleware;
 
@@ -166,7 +168,6 @@ public class AuditLoggingMiddleware
             var auditRequest = new AuditRequestDto
             {
                 UserId = userId,
-                TenantId = tenantId,
                 EntityName = entityName,
                 EntityId = entityId,
                 Action = action,
