@@ -191,6 +191,22 @@ builder.Services.AddScoped<App.Application.Interfaces.IFileService, App.Applicat
 builder.Services.AddScoped<App.Application.Interfaces.ITenantService, App.Application.Services.TenantService>();
 builder.Services.AddScoped<App.Domain.Contracts.IAuthService, App.Infrastructure.Services.AuthService>();
 
+// Register infrastructure repositories
+builder.Services.AddScoped<App.Domain.Contracts.IFileRepository, App.Infrastructure.Repositories.FileRepository>();
+
+// Register mapper for FileEntity (identity mapping)
+builder.Services.AddScoped<Base.Infrastructure.Contracts.IBaseMapper<App.Domain.Entities.FileEntity, App.Domain.Entities.FileEntity>, App.Infrastructure.Mappers.FileEntityMapper>();
+
+// Register audit service
+builder.Services.AddScoped<App.Application.Interfaces.IAuditService, WebApp.Services.AuditService>();
+
+// Register encryption service with key from configuration
+var encryptionKey = builder.Configuration.GetValue<string>("Encryption:Key")
+    ?? throw new InvalidOperationException("Encryption:Key not found in configuration.");
+builder.Services.AddScoped<App.Application.Interfaces.IEncryptionService>(
+    _ => new App.Application.Services.EncryptionService(
+        System.Text.Encoding.UTF8.GetBytes(encryptionKey)));
+
 // ==============================================
 var app = builder.Build();
 // ============================================== PIPELINE ===============================
@@ -231,6 +247,8 @@ app.UseAuthentication();
 
 // Tenant resolution must run AFTER authentication so context.User is populated for cookie-based auth
 app.UseTenantResolution();
+
+app.UseAuditLogging();
 
 app.UseAuthorization();
 
