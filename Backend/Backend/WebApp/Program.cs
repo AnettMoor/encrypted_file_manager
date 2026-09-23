@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
+using App.Application.Interfaces;
 using App.Infrastructure;
 using App.Infrastructure.Seeding;
 using App.Domain.Identity;
@@ -198,7 +199,7 @@ builder.Services.AddScoped<App.Domain.Contracts.IFileRepository, App.Infrastruct
 builder.Services.AddScoped<Base.Infrastructure.Contracts.IBaseMapper<App.Domain.Entities.FileEntity, App.Domain.Entities.FileEntity>, App.Infrastructure.Mappers.FileEntityMapper>();
 
 // Register audit service
-builder.Services.AddScoped<App.Application.Interfaces.IAuditService, WebApp.Services.AuditService>();
+builder.Services.AddScoped<App.Application.Interfaces.IAuditService, App.Infrastructure.Services.AuditService>();
 
 // Register encryption service with key from configuration
 var encryptionKey = builder.Configuration.GetValue<string>("Encryption:Key")

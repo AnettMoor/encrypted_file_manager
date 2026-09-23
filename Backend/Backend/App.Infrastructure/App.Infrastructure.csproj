@@ -11,6 +11,7 @@
     </ItemGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\App.Application\App.Application.csproj" />
       <ProjectReference Include="..\App.Domain\App.Domain.csproj" />
       <ProjectReference Include="..\Base.Infrastructure.Contracts\Base.Infrastructure.Contracts.csproj" />
       <ProjectReference Include="..\Base.Infrastructure\Base.Infrastructure.csproj" />
