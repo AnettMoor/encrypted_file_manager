@@ -187,8 +187,8 @@ builder.Services.AddScoped<App.Application.Interfaces.IRequestContextProvider, W
 builder.Services.AddScoped<App.Domain.Contracts.IRefreshTokenRepository, App.Infrastructure.Repositories.RefreshTokenRepository>();
 
 // Register application services
-builder.Services.AddScoped<App.Application.Interfaces.IFileService, App.Application.Services.TenantService>();
-builder.Services.AddScoped<App.Domain.Contracts.IAuthService, App.Infrastructure.Services.AuthService>();
+builder.Servicepplication.Interfaces.IFileService, App.Application.Services.TenantService>();
+builder.Services.AddScoped<App.Domain.Contracts.IAuthService, App.Infrastructure.Services.AuthService>();s.AddScoped<App.A
 
 // ==============================================
 var app = builder.Build();
