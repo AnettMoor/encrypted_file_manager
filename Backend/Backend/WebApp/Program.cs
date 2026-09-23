@@ -187,8 +187,9 @@ builder.Services.AddScoped<App.Application.Interfaces.IRequestContextProvider, W
 builder.Services.AddScoped<App.Domain.Contracts.IRefreshTokenRepository, App.Infrastructure.Repositories.RefreshTokenRepository>();
 
 // Register application services
-builder.ServiceApplication.Interfaces.IFileService, App.Application.Services.TenantService>();
-builder.Services.AddScoped<App.Domain.Contracts.IAuthService, App.Infrastructure.Services.AuthService>();s.AddScoped<App.A
+builder.Services.AddScoped<App.Application.Interfaces.IFileService, App.Application.Services.FileService>();
+builder.Services.AddScoped<App.Application.Interfaces.ITenantService, App.Application.Services.TenantService>();
+builder.Services.AddScoped<App.Domain.Contracts.IAuthService, App.Infrastructure.Services.AuthService>();
 
 // ==============================================
 var app = builder.Build();
@@ -267,11 +268,9 @@ app.MapRazorPages()
 
 app.Run();
 
-return;
-
 static void SetupAppData(IApplicationBuilder app, IWebHostEnvironment env, IConfiguration configuration)
 {
-    using var serviceScope = ((IApplicationBuilder)app).ApplicationServices
+    using var serviceScope = app.ApplicationServices
         .GetRequiredService<IServiceScopeFactory>()
         .CreateScope();
     var logger = serviceScope.ServiceProvider.GetRequiredService<ILogger<IApplicationBuilder>>();
