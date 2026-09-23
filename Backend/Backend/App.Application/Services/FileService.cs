@@ -8,13 +8,16 @@ public class FileService : IFileService
 {
     private readonly IFileRepository _fileRepository;
     private readonly IEncryptionService _encryptionService;
+    private readonly IFileStorageService _fileStorageService;
 
     public FileService(
         IFileRepository fileRepository,
-        IEncryptionService encryptionService)
+        IEncryptionService encryptionService,
+        IFileStorageService fileStorageService)
     {
         _fileRepository = fileRepository;
         _encryptionService = encryptionService;
+        _fileStorageService = fileStorageService;
     }
 
     public async Task<FileEntity?> GetByIdAsync(Guid id, Guid appUserId)
@@ -107,9 +110,8 @@ public class FileService : IFileService
                 encryptedContent.Tag
         };
 
-        // TODO:
-        // Write encryptedContent.Ciphertext to
-        // your actual file storage using storageKey.
+        // Persist encrypted file bytes to storage
+        await _fileStorageService.WriteAsync(storageKey, encryptedContent.Ciphertext);
 
         _fileRepository.Add(file);
 
@@ -172,9 +174,8 @@ public class FileService : IFileService
         file.UpdatedBy =
             updatedBy;
 
-        // TODO:
-        // Write encryptedContent.Ciphertext to
-        // your actual file storage using file.StorageKey.
+        // Overwrite encrypted file bytes in storage
+        await _fileStorageService.WriteAsync(file.StorageKey, encryptedContent.Ciphertext);
 
         await _fileRepository.SaveChangesAsync();
 
@@ -229,5 +230,35 @@ public class FileService : IFileService
             restoredBy;
 
         await _fileRepository.SaveChangesAsync();
+    }
+
+    public async Task<(byte[] DecryptedBytes, string ContentType, string FileName)?> DownloadAsync(
+        Guid id,
+        Guid appUserId)
+    {
+        var file = await _fileRepository.GetByIdForUserTrackingAsync(id, appUserId);
+
+        if (file == null)
+            return null;
+
+        // Read encrypted bytes from storage
+        var encryptedBytes = await _fileStorageService.ReadAsync(file.StorageKey);
+
+        if (encryptedBytes == null)
+            return null;
+
+        // Decrypt file content
+        var decryptedBytes = _encryptionService.DecryptBytes(
+            encryptedBytes,
+            file.ContentNonce,
+            file.ContentTag);
+
+        // Decrypt filename
+        var fileName = _encryptionService.Decrypt(
+            file.EncryptedFileName,
+            file.FileNameNonce,
+            file.FileNameTag);
+
+        return (decryptedBytes, file.ContentType, fileName);
     }
 }

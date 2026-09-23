@@ -2,7 +2,9 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using App.Domain.Contracts;
 using App.Domain.DTOs;
+using App.Domain.Entities;
 using App.Domain.Identity;
+using App.Infrastructure;
 using Base.Helpers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
@@ -19,6 +21,7 @@ public class AuthService : IAuthService
     private readonly SignInManager<AppUser> _signInManager;
     private readonly IConfiguration _configuration;
     private readonly IRefreshTokenRepository _refreshTokenRepo;
+    private readonly AppDbContext _dbContext;
     private readonly ILogger<AuthService> _logger;
 
     public AuthService(
@@ -26,12 +29,14 @@ public class AuthService : IAuthService
         SignInManager<AppUser> signInManager,
         IConfiguration configuration,
         IRefreshTokenRepository refreshTokenRepo,
+        AppDbContext dbContext,
         ILogger<AuthService> logger)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _configuration = configuration;
         _refreshTokenRepo = refreshTokenRepo;
+        _dbContext = dbContext;
         _logger = logger;
     }
     
@@ -42,9 +47,9 @@ public class AuthService : IAuthService
         var existingUser = await _userManager.FindByEmailAsync(email);
         if (existingUser != null)
         {
-            _logger.LogWarning("User with email {Email} is already registered", email);
+            _logger.LogWarning("Registration attempt for already-registered email");
             return JwtAuthResult.Fail(AuthErrorType.UserAlreadyExists,
-                $"User with email {email} is already registered");
+                "User is already registered");
         }
 
         // Create user with a refresh token
@@ -78,9 +83,9 @@ public class AuthService : IAuthService
         appUser = await _userManager.FindByEmailAsync(email);
         if (appUser == null)
         {
-            _logger.LogWarning("User with email {Email} not found after registration", email);
+            _logger.LogWarning("User not found after registration");
             return JwtAuthResult.Fail(AuthErrorType.UserNotFound,
-                $"User with email {email} is not found after registration");
+                "User not found after registration");
         }
 
         var jwt = await GenerateJwtAsync(appUser, expiresInSeconds);
@@ -93,16 +98,24 @@ public class AuthService : IAuthService
         var appUser = await _userManager.FindByEmailAsync(email);
         if (appUser == null)
         {
-            _logger.LogWarning("WebApi login failed, email {Email} not found", email);
+            // Generic message to prevent user enumeration (A07)
+            _logger.LogWarning("Login failed: user not found");
             return JwtAuthResult.Fail(AuthErrorType.InvalidCredentials, "User/Password problem");
         }
 
         var result = await _signInManager.CheckPasswordSignInAsync(appUser, password, false);
         if (!result.Succeeded)
         {
-            _logger.LogWarning("WebApi login failed, password for email {Email} was wrong", email);
+            _logger.LogWarning("Login failed: wrong password for user {UserId}", appUser.Id);
+
+            // Log failed login attempt
+            await LogLoginAttemptAsync(appUser.Id, success: false, errorMessage: "Invalid password");
+
             return JwtAuthResult.Fail(AuthErrorType.InvalidCredentials, "User/Password problem");
         }
+
+        // Log successful login attempt
+        await LogLoginAttemptAsync(appUser.Id, success: true);
 
         // Clean up expired refresh tokens
         await _refreshTokenRepo.DeleteExpiredTokensAsync(appUser.Id);
@@ -151,7 +164,7 @@ public class AuthService : IAuthService
         var appUser = await _userManager.FindByEmailAsync(userEmail);
         if (appUser == null)
         {
-            return JwtAuthResult.Fail(AuthErrorType.UserNotFound, $"User with email {userEmail} not found");
+            return JwtAuthResult.Fail(AuthErrorType.UserNotFound, "User not found");
         }
 
         // Load valid refresh tokens
@@ -159,6 +172,23 @@ public class AuthService : IAuthService
 
         if (validTokens.Count == 0)
         {
+            // Token not found among valid tokens — check if it was previously issued (theft detection).
+            // If the presented token matches a known-but-expired previous token, it signals reuse
+            // of an already-rotated token, which is a strong indicator of token theft.
+            // Per spec: revoke ALL refresh tokens for this user and force re-authentication.
+            var allUserTokens = await _refreshTokenRepo.GetTokensByValueAsync(appUser.Id, refreshToken);
+
+            if (allUserTokens.Count > 0)
+            {
+                // Token was previously valid but has been rotated — possible theft detected
+                _logger.LogWarning(
+                    "Possible refresh token theft detected for user {UserId}. Revoking all tokens.",
+                    appUser.Id);
+
+                await _refreshTokenRepo.DeleteAllForUserAsync(appUser.Id);
+                await _refreshTokenRepo.SaveChangesAsync();
+            }
+
             return JwtAuthResult.Fail(AuthErrorType.InvalidRefreshToken,
                 "RefreshTokens collection is null or empty - 0");
         }
@@ -215,5 +245,34 @@ public class AuthService : IAuthService
             _configuration.GetValue<string>("JWT:Issuer")!,
             _configuration.GetValue<string>("JWT:Audience")!,
             expiresInSeconds);
+    }
+
+    /// <summary>
+    /// Persists a login attempt record for audit and rate-limiting analysis.
+    /// Never logs the password or any sensitive credential.
+    /// </summary>
+    private async Task LogLoginAttemptAsync(
+        Guid userId,
+        bool success,
+        string? errorMessage = null)
+    {
+        try
+        {
+            var attempt = new LoginAttempt
+            {
+                AppUserId = userId,
+                TimeStamp = DateTime.UtcNow,
+                OutCome = success ? "Success" : "Failure",
+                ErrorMessage = success ? null : errorMessage
+            };
+
+            _dbContext.LoginAttempts.Add(attempt);
+            await _dbContext.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            // Login attempt logging must never break the authentication flow
+            _logger.LogError(ex, "Failed to log login attempt for user {UserId}", userId);
+        }
     }
 }

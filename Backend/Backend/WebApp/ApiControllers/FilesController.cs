@@ -92,6 +92,36 @@ public class FilesController : ControllerBase
         return Ok(ToDto(file));
     }
 
+    // GET: api/v1/Files/{id}/download
+    /// <summary>
+    /// Downloads and decrypts a file owned by the authenticated user.
+    /// The decrypted bytes are streamed back with the original filename and content type.
+    /// </summary>
+    [HttpGet("{id:guid}/download")]
+    public async Task<IActionResult> Download(Guid id)
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return Unauthorized();
+
+        var result = await _fileService.DownloadAsync(id, userId.Value);
+
+        if (result == null)
+            return NotFound();
+
+        var (decryptedBytes, contentType, fileName) = result.Value;
+
+        // Sanitise the filename for the Content-Disposition header
+        var safeFileName = Path.GetFileName(fileName);
+
+        _logger.LogInformation(
+            "User {UserId} downloaded file {FileId} ({FileName})",
+            userId, id, safeFileName);
+
+        return File(decryptedBytes, contentType, safeFileName);
+    }
+
     // GET: api/v1/Files/deleted
     [HttpGet("deleted")]
     public async Task<ActionResult<IEnumerable<FileResponseDto>>> GetDeleted()

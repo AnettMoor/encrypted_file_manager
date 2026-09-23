@@ -41,4 +41,12 @@ public interface IFileService
         Guid id,
         Guid appUserId,
         string restoredBy);
+
+    /// <summary>
+    /// Downloads and decrypts a file owned by the given user.
+    /// Returns null if the file does not exist or the user does not own it.
+    /// </summary>
+    Task<(byte[] DecryptedBytes, string ContentType, string FileName)?> DownloadAsync(
+        Guid id,
+        Guid appUserId);
 }

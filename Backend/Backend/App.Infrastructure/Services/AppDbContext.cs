@@ -78,6 +78,40 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                 .HasQueryFilter(lambda);
         }
 
-        // Additional entity relationships/configurations
+        // Configure AppUserRole navigation properties
+        builder.Entity<AppUserRole>(b =>
+        {
+            b.HasOne(ur => ur.AppUser)
+                .WithMany()
+                .HasForeignKey(ur => ur.UserId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasOne(ur => ur.AppRole)
+                .WithMany()
+                .HasForeignKey(ur => ur.RoleId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Configure AppRefreshToken → AppUser relationship
+        builder.Entity<AppRefreshToken>(b =>
+        {
+            b.HasOne(rt => rt.AppUser)
+                .WithMany(u => u.RefreshTokens)
+                .HasForeignKey(rt => rt.AppUserId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Configure FileEntity → AppUser relationship
+        builder.Entity<FileEntity>(b =>
+        {
+            b.HasOne(f => f.User)
+                .WithMany()
+                .HasForeignKey(f => f.AppUserId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Restrict);
+        });
     }
 }

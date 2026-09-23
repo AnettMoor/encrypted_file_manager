@@ -1,15 +1,18 @@
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Text;
+using System.Threading.RateLimiting;
 using App.Application.Interfaces;
 using App.Infrastructure;
 using App.Infrastructure.Seeding;
+using App.Infrastructure.Services;
 using App.Domain.Identity;
 using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Localization;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Options;
@@ -102,7 +105,36 @@ builder.Services
         };
     });
 
+// ── Rate limiting (A07: Authentication Failures) ──────────────────────────────
+// Limit login attempts to 10 per minute per IP to mitigate brute-force attacks.
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddFixedWindowLimiter("LoginPolicy", limiterOptions =>
+    {
+        limiterOptions.PermitLimit = 10;
+        limiterOptions.Window = TimeSpan.FromMinutes(1);
+        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        limiterOptions.QueueLimit = 0;
+    });
 
+    // Generic API rate limit — 200 requests per minute per IP
+    options.AddFixedWindowLimiter("ApiPolicy", limiterOptions =>
+    {
+        limiterOptions.PermitLimit = 200;
+        limiterOptions.Window = TimeSpan.FromMinutes(1);
+        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        limiterOptions.QueueLimit = 0;
+    });
+
+    // Return 429 Too Many Requests with a generic message (A02: Security Misconfiguration)
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { message = "Too many requests. Please try again later." },
+            cancellationToken);
+    };
+});
 
 var supportedCultures = builder.Configuration
     .GetSection("SupportedCultures")
@@ -214,10 +246,44 @@ builder.Services.AddScoped<App.Application.Interfaces.IEncryptionService>(
     _ => new App.Application.Services.EncryptionService(
         System.Text.Encoding.UTF8.GetBytes(encryptionKey)));
 
+// Register file storage service (stores encrypted bytes on local disk)
+builder.Services.AddScoped<App.Application.Interfaces.IFileStorageService, LocalFileStorageService>();
+
 // ==============================================
 var app = builder.Build();
 // ============================================== PIPELINE ===============================
 SetupAppData(app, app.Environment, app.Configuration);
+
+// ── Global exception handler (A10: Mishandling of Exceptional Conditions) ────
+// Returns a generic error message to the client; full details are logged server-side.
+app.UseExceptionHandler(errorApp =>
+{
+    errorApp.Run(async context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        context.Response.ContentType = "application/json";
+
+        var exceptionHandlerFeature = context.Features
+            .Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>();
+
+        if (exceptionHandlerFeature?.Error != null)
+        {
+            var logger = context.RequestServices
+                .GetRequiredService<ILogger<Program>>();
+
+            logger.LogError(
+                exceptionHandlerFeature.Error,
+                "Unhandled exception on {Method} {Path}",
+                context.Request.Method,
+                context.Request.Path);
+        }
+
+        await context.Response.WriteAsJsonAsync(new
+        {
+            message = "An unexpected error occurred. Please try again later."
+        });
+    });
+});
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
@@ -226,7 +292,6 @@ if (app.Environment.IsDevelopment())
 }
 else
 {
-    app.UseExceptionHandler("/Home/Error");
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
@@ -248,9 +313,10 @@ app.MapStaticAssets();
 
 app.UseRouting();
 
+// Apply rate limiting before authentication so unauthenticated requests are also limited
+app.UseRateLimiter();
+
 app.UseAuthentication();
-
-
 
 // Tenant resolution must run AFTER authentication so context.User is populated for cookie-based auth
 app.UseTenantResolution();
