@@ -240,12 +240,12 @@ public class AuditLoggingMiddleware
             }
         }
 
-        // Try to extract entity name from path (e.g., /api/aircraft/123 -> Aircraft)
+        // Try to extract entity name from path (e.g., /api/files/123 -> File)
         var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        
+
         if (segments.Length >= 3 && segments[1].Equals("api", StringComparison.OrdinalIgnoreCase))
         {
-            var entityName = segments[2].TrimEnd('s'); // Remove plural (aircraft -> aircraft)
+            var entityName = segments[2].TrimEnd('s'); // Remove plural (files -> file)
             
             // Try to get ID from path or response
             if (segments.Length >= 4 && Guid.TryParse(segments[3], out var id))

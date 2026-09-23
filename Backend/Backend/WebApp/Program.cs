@@ -67,7 +67,7 @@ builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 builder.Services
     .AddDataProtection()
     .PersistKeysToDbContext<AppDbContext>()
-    .SetApplicationName("AircraftSaaS");
+    .SetApplicationName("EncryptedFileManager");
 
 builder.Services.AddIdentity<AppUser, AppRole>(options => 
     {
