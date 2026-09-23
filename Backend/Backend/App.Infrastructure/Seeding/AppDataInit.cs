@@ -16,11 +16,11 @@ public class AppDataInit
     
     public static void SeedAppData(AppDbContext context)
     {
-        throw new NotImplementedException("Method not implemented");
+        // No seed data required for this application.
     }
 
     public static void SeedIdentity()
-    { 
-        throw  new NotImplementedException("Method not implemented");
+    {
+        // No identity seed data required for this application.
     }
 }

@@ -5,7 +5,6 @@ namespace App.Domain.Entities;
 
 public class AuditLog : BaseEntity
 {
-    public Guid Id { get; set; }
     public Guid AppUserId { get; set; }
     
     public string EntityName { get; set; } = string.Empty;

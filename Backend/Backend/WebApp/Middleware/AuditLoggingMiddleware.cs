@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text;
 using System.Text.Json;
 using App.Application.DTOs;
 using App.Application.Interfaces;
@@ -53,19 +52,8 @@ public class AuditLoggingMiddleware
         // Store the start time for duration calculation
         var startTime = DateTime.UtcNow;
         
-        // Capture request body for POST/PUT/PATCH
+        // Do NOT capture request body — it may contain sensitive data (passwords, file content, etc.)
         var requestBody = string.Empty;
-        if (WriteMethods.Contains(context.Request.Method) && context.Request.ContentLength > 0)
-        {
-            context.Request.EnableBuffering();
-            using var reader = new StreamReader(
-                context.Request.Body, 
-                encoding: Encoding.UTF8, 
-                detectEncodingFromByteOrderMarks: false,
-                leaveOpen: true);
-            requestBody = await reader.ReadToEndAsync();
-            context.Request.Body.Position = 0;
-        }
 
         // Capture the original response body
         var originalBody = context.Response.Body;

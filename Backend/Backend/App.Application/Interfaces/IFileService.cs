@@ -4,7 +4,7 @@ namespace App.Application.Interfaces;
 
 public interface IFileService
 {
-    Task<FileEntity?> GetByIdAsync(Guid id);
+    Task<FileEntity?> GetByIdAsync(Guid id, Guid appUserId);
 
     Task<IEnumerable<FileEntity>> SearchByNameAsync(
         string searchTerm,
@@ -26,6 +26,7 @@ public interface IFileService
 
     Task<FileEntity> UpdateAsync(
         Guid id,
+        Guid appUserId,
         string newFileName,
         byte[] newFileContent,
         string contentType,
@@ -33,9 +34,11 @@ public interface IFileService
 
     Task DeleteAsync(
         Guid id,
+        Guid appUserId,
         string deletedBy);
 
     Task RestoreAsync(
         Guid id,
+        Guid appUserId,
         string restoredBy);
 }

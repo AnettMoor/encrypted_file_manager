@@ -17,9 +17,9 @@ public class FileService : IFileService
         _encryptionService = encryptionService;
     }
 
-    public async Task<FileEntity?> GetByIdAsync(Guid id)
+    public async Task<FileEntity?> GetByIdAsync(Guid id, Guid appUserId)
     {
-        return await _fileRepository.GetByIdTrackingAsync(id);
+        return await _fileRepository.GetByIdForUserTrackingAsync(id, appUserId);
     }
 
     public async Task<IEnumerable<FileEntity>> SearchByNameAsync(
@@ -120,13 +120,14 @@ public class FileService : IFileService
 
     public async Task<FileEntity> UpdateAsync(
         Guid id,
+        Guid appUserId,
         string newFileName,
         byte[] newFileContent,
         string contentType,
         string updatedBy)
     {
         var file =
-            await _fileRepository.GetByIdTrackingAsync(id);
+            await _fileRepository.GetByIdForUserTrackingAsync(id, appUserId);
 
         if (file == null)
         {
@@ -182,10 +183,11 @@ public class FileService : IFileService
 
     public async Task DeleteAsync(
         Guid id,
+        Guid appUserId,
         string deletedBy)
     {
         var file =
-            await _fileRepository.GetByIdTrackingAsync(id);
+            await _fileRepository.GetByIdForUserTrackingAsync(id, appUserId);
 
         if (file == null)
         {
@@ -206,12 +208,13 @@ public class FileService : IFileService
 
     public async Task RestoreAsync(
         Guid id,
+        Guid appUserId,
         string restoredBy)
     {
         var file =
             await _fileRepository.GetDeletedByIdTrackingAsync(id);
 
-        if (file == null)
+        if (file == null || file.AppUserId != appUserId)
         {
             throw new InvalidOperationException(
                 "File not found or not deleted");

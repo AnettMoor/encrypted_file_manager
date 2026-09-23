@@ -1,0 +1,164 @@
+using App.Domain.Contracts;
+using App.Domain.DTOs;
+using Base.Helpers;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace WebApp.ApiControllers;
+
+[ApiController]
+[Route("api/v{version:apiVersion}/[controller]")]
+public class AuthController : ControllerBase
+{
+    private readonly IAuthService _authService;
+    private readonly ILogger<AuthController> _logger;
+    private readonly IConfiguration _configuration;
+
+    // JWT access token lifetime in seconds (default: 10 minutes)
+    private const int JwtExpiresInSeconds = 600;
+
+    public AuthController(
+        IAuthService authService,
+        ILogger<AuthController> logger,
+        IConfiguration configuration)
+    {
+        _authService = authService;
+        _logger = logger;
+        _configuration = configuration;
+    }
+
+    // POST: api/v1/auth/register
+    [HttpPost("register")]
+    public async Task<ActionResult<JwtResponseDto>> Register(
+        [FromBody] RegisterRequestDto dto)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
+
+        var result = await _authService.RegisterAsync(
+            dto.Email,
+            dto.Password,
+            dto.FirstName,
+            dto.LastName,
+            JwtExpiresInSeconds);
+
+        if (!result.Succeeded)
+        {
+            // Return generic error to prevent user enumeration
+            return result.ErrorType == AuthErrorType.UserAlreadyExists
+                ? Conflict(new { message = "Registration failed." })
+                : BadRequest(new { message = "Registration failed." });
+        }
+
+        SetRefreshTokenCookie(result.RefreshToken!);
+
+        _logger.LogInformation("New user registered successfully");
+
+        return Ok(new JwtResponseDto { Jwt = result.Jwt! });
+    }
+
+    // POST: api/v1/auth/login
+    [HttpPost("login")]
+    public async Task<ActionResult<JwtResponseDto>> Login(
+        [FromBody] LoginRequestDto dto)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
+
+        var result = await _authService.LoginAsync(
+            dto.Email,
+            dto.Password,
+            JwtExpiresInSeconds);
+
+        if (!result.Succeeded)
+        {
+            // Generic error message to prevent user enumeration (A07)
+            return Unauthorized(new { message = "Invalid credentials." });
+        }
+
+        SetRefreshTokenCookie(result.RefreshToken!);
+
+        _logger.LogInformation("User logged in successfully");
+
+        return Ok(new JwtResponseDto { Jwt = result.Jwt! });
+    }
+
+    // POST: api/v1/auth/refresh-token
+    [HttpPost("refresh-token")]
+    public async Task<ActionResult<JwtResponseDto>> RefreshToken(
+        [FromBody] RefreshTokenRequestDto dto)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
+
+        // Prefer refresh token from HttpOnly cookie; fall back to body for compatibility
+        var refreshToken = Request.Cookies["RefreshToken"] ?? dto.RefreshToken;
+
+        if (string.IsNullOrWhiteSpace(refreshToken))
+            return Unauthorized(new { message = "Refresh token is required." });
+
+        var result = await _authService.RefreshTokenAsync(
+            dto.Jwt,
+            refreshToken,
+            JwtExpiresInSeconds);
+
+        if (!result.Succeeded)
+            return Unauthorized(new { message = "Token refresh failed." });
+
+        SetRefreshTokenCookie(result.RefreshToken!);
+
+        return Ok(new JwtResponseDto { Jwt = result.Jwt! });
+    }
+
+    // POST: api/v1/auth/logout
+    [HttpPost("logout")]
+    [Authorize(AuthenticationSchemes = Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)]
+    public async Task<IActionResult> Logout()
+    {
+        var userId = User.GetUserId();
+        if (userId == null)
+            return Unauthorized();
+
+        var refreshToken = Request.Cookies["RefreshToken"];
+        if (string.IsNullOrWhiteSpace(refreshToken))
+            return BadRequest(new { message = "Refresh token cookie is missing." });
+
+        await _authService.LogoutAsync(userId.Value, refreshToken);
+
+        // Clear the refresh token cookie
+        Response.Cookies.Delete("RefreshToken", new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Strict
+        });
+
+        _logger.LogInformation("User {UserId} logged out", userId);
+
+        return NoContent();
+    }
+
+    // ──────────────────────────────────────────────
+    // Private helpers
+    // ──────────────────────────────────────────────
+
+    private void SetRefreshTokenCookie(string refreshToken)
+    {
+        Response.Cookies.Append("RefreshToken", refreshToken, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.Strict,
+            Expires = DateTimeOffset.UtcNow.AddDays(7)
+        });
+    }
+}
+
+/// <summary>
+/// Response DTO containing only the JWT access token.
+/// The refresh token is delivered via HttpOnly cookie, not in the response body.
+/// </summary>
+public class JwtResponseDto
+{
+    public string Jwt { get; set; } = default!;
+}

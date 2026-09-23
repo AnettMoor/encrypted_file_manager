@@ -1,36 +1,57 @@
-using System.Security.Claims;
 using App.Application.Interfaces;
+using App.Domain.DTOs;
 using App.Domain.Entities;
+using Base.Helpers;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
+namespace WebApp.ApiControllers;
+
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/v{version:apiVersion}/[controller]")]
+[Authorize(AuthenticationSchemes = Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)]
 public class FilesController : ControllerBase
 {
     private readonly IFileService _fileService;
+    private readonly IEncryptionService _encryptionService;
     private readonly ILogger<FilesController> _logger;
 
     public FilesController(
         ILogger<FilesController> logger,
-        IFileService fileService)
+        IFileService fileService,
+        IEncryptionService encryptionService)
     {
         _logger = logger;
         _fileService = fileService;
+        _encryptionService = encryptionService;
     }
 
-    private Guid? GetCurrentUserId()
+    private Guid? GetCurrentUserId() => User.GetUserId();
+
+    private FileResponseDto ToDto(FileEntity file)
     {
-        var value = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var fileName = _encryptionService.Decrypt(
+            file.EncryptedFileName,
+            file.FileNameNonce,
+            file.FileNameTag);
 
-        return value != null && Guid.TryParse(value, out var id)
-            ? id
-            : null;
+        return new FileResponseDto
+        {
+            Id = file.Id,
+            FileName = fileName,
+            FileSize = file.FileSize,
+            ContentType = file.ContentType,
+            CreatedAt = file.CreatedAt,
+            CreatedBy = file.CreatedBy,
+            UpdatedAt = file.UpdatedAt,
+            IsDeleted = file.IsDeleted
+        };
     }
 
-    // GET: api/Files
-    // GET: api/Files?search=example
+    // GET: api/v1/Files
+    // GET: api/v1/Files?search=example
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<FileEntity>>> GetFiles(
+    public async Task<ActionResult<IEnumerable<FileResponseDto>>> GetFiles(
         [FromQuery] string? search)
     {
         var userId = GetCurrentUserId();
@@ -51,29 +72,29 @@ public class FilesController : ControllerBase
                 userId.Value);
         }
 
-        return Ok(files);
+        return Ok(files.Select(ToDto));
     }
 
-    // GET: api/Files/{id}
+    // GET: api/v1/Files/{id}
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<FileEntity>> Get(Guid id)
+    public async Task<ActionResult<FileResponseDto>> Get(Guid id)
     {
         var userId = GetCurrentUserId();
 
         if (userId == null)
             return Unauthorized();
 
-        var file = await _fileService.GetByIdAsync(id);
+        var file = await _fileService.GetByIdAsync(id, userId.Value);
 
         if (file == null)
             return NotFound();
 
-        return Ok(file);
+        return Ok(ToDto(file));
     }
 
-    // GET: api/Files/deleted
+    // GET: api/v1/Files/deleted
     [HttpGet("deleted")]
-    public async Task<ActionResult<IEnumerable<FileEntity>>> GetDeleted()
+    public async Task<ActionResult<IEnumerable<FileResponseDto>>> GetDeleted()
     {
         var userId = GetCurrentUserId();
 
@@ -82,12 +103,12 @@ public class FilesController : ControllerBase
 
         var files = await _fileService.GetAllDeletedAsync(userId.Value);
 
-        return Ok(files);
+        return Ok(files.Select(ToDto));
     }
 
-    // POST: api/Files
+    // POST: api/v1/Files
     [HttpPost]
-    public async Task<ActionResult<FileEntity>> Create(
+    public async Task<ActionResult<FileResponseDto>> Create(
         IFormFile file)
     {
         var userId = GetCurrentUserId();
@@ -119,12 +140,12 @@ public class FilesController : ControllerBase
         return CreatedAtAction(
             nameof(Get),
             new { id = result.Id },
-            result);
+            ToDto(result));
     }
 
-    // PUT: api/Files/{id}
+    // PUT: api/v1/Files/{id}
     [HttpPut("{id:guid}")]
-    public async Task<ActionResult<FileEntity>> Update(
+    public async Task<ActionResult<FileResponseDto>> Update(
         Guid id,
         IFormFile file)
     {
@@ -146,12 +167,13 @@ public class FilesController : ControllerBase
         {
             var result = await _fileService.UpdateAsync(
                 id,
+                userId.Value,
                 file.FileName,
                 fileContent,
                 file.ContentType,
                 userId.Value.ToString());
 
-            return Ok(result);
+            return Ok(ToDto(result));
         }
         catch (InvalidOperationException)
         {
@@ -159,7 +181,7 @@ public class FilesController : ControllerBase
         }
     }
 
-    // DELETE: api/Files/{id}
+    // DELETE: api/v1/Files/{id}
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {
@@ -172,6 +194,7 @@ public class FilesController : ControllerBase
         {
             await _fileService.DeleteAsync(
                 id,
+                userId.Value,
                 userId.Value.ToString());
 
             return NoContent();
@@ -182,7 +205,7 @@ public class FilesController : ControllerBase
         }
     }
 
-    // POST: api/Files/{id}/restore
+    // POST: api/v1/Files/{id}/restore
     [HttpPost("{id:guid}/restore")]
     public async Task<IActionResult> Restore(Guid id)
     {
@@ -195,6 +218,7 @@ public class FilesController : ControllerBase
         {
             await _fileService.RestoreAsync(
                 id,
+                userId.Value,
                 userId.Value.ToString());
 
             return NoContent();

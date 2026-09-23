@@ -52,8 +52,6 @@ builder.Services.AddDbContext<AppDbContext>(options => options
             .Ignore(RelationalEventId.MultipleCollectionIncludeWarning)
             .Log(RelationalEventId.PendingModelChangesWarning)
         )
-        .EnableDetailedErrors()
-        .EnableSensitiveDataLogging()
         .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTrackingWithIdentityResolution)
     );
 
@@ -92,7 +90,7 @@ builder.Services
     .AddAuthentication()
     .AddJwtBearer(cfg =>
     {
-        cfg.RequireHttpsMetadata = false; // TODO: set to true in production!
+        cfg.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
         cfg.SaveToken = true;
         cfg.TokenValidationParameters = new TokenValidationParameters
         {
@@ -132,12 +130,20 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
 
 builder.Services.AddCors(options =>
 {
+    var allowedOrigins = builder.Configuration
+        .GetSection("Cors:AllowedOrigins")
+        .Get<string[]>()
+        ?? (builder.Environment.IsDevelopment()
+            ? new[] { "https://localhost:5173", "http://localhost:5173" }
+            : Array.Empty<string>());
+
     options.AddPolicy("CorsAllowAll", policy =>
     {
         policy
-            .AllowAnyOrigin()
+            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
+            .AllowCredentials()
             .WithExposedHeaders("X-Version", "X-Version-Created-At");
     });
 });

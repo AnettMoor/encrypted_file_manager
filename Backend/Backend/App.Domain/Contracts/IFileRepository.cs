@@ -5,7 +5,8 @@ namespace App.Domain.Contracts;
 
 public interface IFileRepository : IBaseRepository<FileEntity>
 {
-    Task<FileEntity> GetByIdTrackingAsync(Guid id);
+    Task<FileEntity?> GetByIdTrackingAsync(Guid id);
+    Task<FileEntity?> GetByIdForUserTrackingAsync(Guid id, Guid appUserId);
     Task<IEnumerable<FileEntity>> GetAllAsync(Guid appUserId);
     Task<IEnumerable<FileEntity>> GetAllDeletedAsync(Guid appUserId);
     Task<FileEntity?> GetDeletedByIdTrackingAsync(Guid id);
