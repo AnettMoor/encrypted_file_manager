@@ -1,12 +1,12 @@
-// ============================================================
+
 // Axios HTTP Client
-//
+
 // Security strategy:
 // - Access token (JWT) injected from in-memory auth context only
 // - Refresh token read from localStorage on 401
 // - isRefreshing flag + failedQueue prevent infinite refresh loops
 // - The /refreshtokendata endpoint is excluded from 401 retry logic
-// ============================================================
+
 
 import axios, { type AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
 import { type JWTResponse, type TokenRefreshInfo } from './../types/auth'
@@ -19,9 +19,8 @@ export const API_BASE = `${API_BASE_URL}/api/v${API_VERSION}`
 
 const REFRESH_TOKEN_KEY = 'refreshToken'
 
-// ----------------------------------------------------------------
+
 // Pending request queue for when a refresh is in progress
-// ----------------------------------------------------------------
 interface QueueItem {
   resolve: (value: string) => void
   reject: (reason?: unknown) => void
@@ -41,21 +40,14 @@ function processQueue(error: unknown, token: string | null = null): void {
   failedQueue.length = 0
 }
 
-// ----------------------------------------------------------------
 // Token provider — set by auth context to avoid circular dependency
-// ----------------------------------------------------------------
 let getAccessToken: (() => string | null) | null = null
 let onAuthFailure: (() => void) | null = null
 let onTokensRefreshed: ((jwt: string, refreshToken: string) => void) | null = null
 
-/**
- * Register the token provider and auth failure callback.
- * Call this from the auth context after it mounts.
- *
- * @param provider        Returns the current in-memory access token
- * @param failureCallback Called when auth cannot be recovered (e.g. refresh failed)
- * @param tokensRefreshed Called with new tokens after a successful silent refresh
- */
+
+//Register the token provider and auth failure callback.
+// Call this from the auth context after it mounts.
 export function setTokenProvider(
   provider: () => string | null,
   failureCallback: () => void,
@@ -66,9 +58,8 @@ export function setTokenProvider(
   onTokensRefreshed = tokensRefreshed ?? null
 }
 
-// ----------------------------------------------------------------
+
 // Axios instance
-// ----------------------------------------------------------------
 export const apiClient = axios.create({
   baseURL: API_BASE,
   headers: {
@@ -78,9 +69,7 @@ export const apiClient = axios.create({
   timeout: 30000,
 })
 
-// ----------------------------------------------------------------
 // Request interceptor — inject Bearer token
-// ----------------------------------------------------------------
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     if (getAccessToken) {
@@ -94,9 +83,8 @@ apiClient.interceptors.request.use(
   (error: AxiosError) => Promise.reject(error),
 )
 
-// ----------------------------------------------------------------
 // Response interceptor — handle 401, trigger refresh + retry
-// ----------------------------------------------------------------
+
 apiClient.interceptors.response.use(
   response => response,
   async (error: AxiosError) => {
@@ -183,9 +171,8 @@ apiClient.interceptors.response.use(
   },
 )
 
-// ----------------------------------------------------------------
+
 // Map Axios errors to typed ApiError
-// ----------------------------------------------------------------
 function mapToApiError(error: AxiosError): ApiError {
   const status = error.response?.status ?? 0
   const data = error.response?.data as Record<string, unknown> | string | undefined
