@@ -1,5 +1,5 @@
 // API / HTTP Types 
-/** Standard error response from the ASP.NET Core API */
+// Standard error response from the ASP.NET Core API
 export interface RestApiErrorResponse {
   status: number
   error: string

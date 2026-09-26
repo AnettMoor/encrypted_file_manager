@@ -1,6 +1,4 @@
-// ============================================================
 // Auth Types - mirrors ASP.NET Core Identity contracts exactly
-// ============================================================
 
 /** Request body for POST /api/v1/identity/account/login */
 export interface LoginInfo {
