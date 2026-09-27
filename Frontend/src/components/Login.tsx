@@ -1,10 +1,31 @@
 import { useState } from 'react'
 import reactLogo from './../assets/react.svg'
 import './../styles/App.css'
+import { authApi } from './../api/auth'
 
 function Login() {
-  const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setError(null)
+    setLoading(true)
+    try {
+      const result = await authApi.login(email, password)
+      // Refresh token is set as HttpOnly cookie by the server automatically
+      // Store JWT access token in memory / auth context
+      console.log('Logged in, JWT:', result.jwt)
+      // TODO: store JWT in auth context and redirect
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Login failed'
+      setError(message)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   return (
     <main className="login-page">
@@ -19,10 +40,11 @@ function Login() {
       </div>
 
       <div className="login-container">
-        <form className="login-form">
-          <input type="text" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)}/>
+        <form className="login-form" onSubmit={handleSubmit}>
+          <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)}/>
           <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)}/>
-          <button type="submit">Log In</button>
+          {error && <p style={{ color: 'red', margin: 0 }}>{error}</p>}
+          <button type="submit" disabled={loading}>{loading ? 'Logging in…' : 'Log In'}</button>
         </form>
 
         <p>

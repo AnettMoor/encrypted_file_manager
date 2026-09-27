@@ -3,22 +3,19 @@
 
 // Security strategy:
 // - Access token (JWT) injected from in-memory auth context only
-// - Refresh token read from localStorage on 401
+// - Refresh token is stored in HttpOnly cookie (set by server, not accessible to JS)
 // - isRefreshing flag + failedQueue prevent infinite refresh loops
-// - The /refreshtokendata endpoint is excluded from 401 retry logic
+// - The /auth/refresh-token endpoint is excluded from 401 retry logic
 
 
 import axios, { type AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
-import { type JWTResponse, type TokenRefreshInfo } from './../types/auth'
+import { type JWTResponse } from './../types/auth'
 import { ApiError } from './../types/api'
 
 const API_VERSION = import.meta.env.VITE_API_VERSION ?? '1'
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000'
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5001'
 
 export const API_BASE = `${API_BASE_URL}/api/v${API_VERSION}`
-
-const REFRESH_TOKEN_KEY = 'refreshToken'
-
 
 // Pending request queue for when a refresh is in progress
 interface QueueItem {
@@ -43,7 +40,7 @@ function processQueue(error: unknown, token: string | null = null): void {
 // Token provider — set by auth context to avoid circular dependency
 let getAccessToken: (() => string | null) | null = null
 let onAuthFailure: (() => void) | null = null
-let onTokensRefreshed: ((jwt: string, refreshToken: string) => void) | null = null
+let onTokensRefreshed: ((jwt: string) => void) | null = null
 
 
 //Register the token provider and auth failure callback.
@@ -51,7 +48,7 @@ let onTokensRefreshed: ((jwt: string, refreshToken: string) => void) | null = nu
 export function setTokenProvider(
   provider: () => string | null,
   failureCallback: () => void,
-  tokensRefreshed?: (jwt: string, refreshToken: string) => void,
+  tokensRefreshed?: (jwt: string) => void,
 ): void {
   getAccessToken = provider
   onAuthFailure = failureCallback
@@ -67,6 +64,7 @@ export const apiClient = axios.create({
     Accept: 'application/json',
   },
   timeout: 30000,
+  withCredentials: true, // Required to send/receive HttpOnly cookies
 })
 
 // Request interceptor — inject Bearer token
@@ -98,7 +96,7 @@ apiClient.interceptors.response.use(
     // Don't retry if:
     // 1. This IS the refresh endpoint (avoid infinite loop)
     // 2. We've already retried this request
-    const isRefreshEndpoint = originalRequest.url?.includes('/identity/account/refreshtokendata')
+    const isRefreshEndpoint = originalRequest.url?.includes('/auth/refresh-token')
     if (isRefreshEndpoint || originalRequest._retry) {
       onAuthFailure?.()
       return Promise.reject(mapToApiError(error))
@@ -122,36 +120,31 @@ apiClient.interceptors.response.use(
     originalRequest._retry = true
     isRefreshing = true
 
-    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY)
     const currentJwt = getAccessToken?.()
 
-    if (!refreshToken || !currentJwt) {
+    if (!currentJwt) {
       isRefreshing = false
-      processQueue(new Error('No tokens available'))
+      processQueue(new Error('No access token available'))
       onAuthFailure?.()
       return Promise.reject(mapToApiError(error))
     }
 
     try {
-      const refreshPayload: TokenRefreshInfo = {
-        jwt: currentJwt,
-        refreshToken,
-      }
-
       // Call refresh directly via plain axios (no interceptors — avoids recursion)
+      // Refresh token is sent automatically via HttpOnly cookie
       const response = await axios.post<JWTResponse>(
-        `${API_BASE}/identity/account/refreshtokendata`,
-        refreshPayload,
-        { headers: { 'Content-Type': 'application/json' } },
+        `${API_BASE}/auth/refresh-token`,
+        { jwt: currentJwt, refreshToken: '' },
+        {
+          headers: { 'Content-Type': 'application/json' },
+          withCredentials: true,
+        },
       )
 
-      const { jwt: newJwt, refreshToken: newRefreshToken } = response.data
-
-      // Persist new refresh token
-      localStorage.setItem(REFRESH_TOKEN_KEY, newRefreshToken)
+      const { jwt: newJwt } = response.data
 
       // Notify auth context so it can update its in-memory access token
-      onTokensRefreshed?.(newJwt, newRefreshToken)
+      onTokensRefreshed?.(newJwt)
 
       // Unblock queued requests with new token
       processQueue(null, newJwt)
@@ -194,6 +187,10 @@ function mapToApiError(error: AxiosError): ApiError {
     // ASP.NET ProblemDetails → { title: "..." }
     else if (typeof data.title === 'string' && data.title) {
       message = data.title
+    }
+    // Backend { message: "..." }
+    else if (typeof data.message === 'string' && data.message) {
+      message = data.message
     }
     // ASP.NET ValidationProblemDetails → { errors: { field: ["msg"] } }
     if (!message && data.errors && typeof data.errors === 'object') {
