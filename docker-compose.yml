@@ -36,10 +36,29 @@ services:
       JWT__Audience:  ${JWT_AUDIENCE}
       Encryption__Key: ${ENCRYPTION_KEY}
       FileStorage__BasePath: ${FILE_STORAGE_BASE_PATH:-/app/uploads}
+      # Allow the Nginx frontend origin (browser hits http://localhost)
+      Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:-http://localhost}
+      Cors__AllowedOrigins__1: ${CORS_ORIGIN_1:-http://localhost:80}
     volumes:
       - uploads:/app/uploads
+    # Not exposed to host directly — Nginx proxies /api/* to this service
+    expose:
+      - "8080"
+
+  # ── React / Vite Frontend (served by Nginx) ─────────────────────────────────
+  frontend:
+    build:
+      context: ./Frontend
+      dockerfile: Dockerfile
+      args:
+        # Empty string → browser uses relative /api/... URLs
+        # Nginx on the same origin proxies them to the api service
+        VITE_API_BASE_URL: ""
+    restart: unless-stopped
+    depends_on:
+      - api
     ports:
-      - "5001:8080"
+      - "80:80"
 
 volumes:
   postgres_data:

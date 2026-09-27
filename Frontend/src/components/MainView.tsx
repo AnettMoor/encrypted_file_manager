@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { filesApi } from '../api/files'
-import { useAuth } from '../context/authContext'
+import type { FileResponseDto } from '../types/file'
 
 function MainView() {
-  const { logout } = useAuth()
-
-  const [files, setFiles] = useState<string[]>([])
+  const [files, setFiles] = useState<FileResponseDto[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -13,7 +11,10 @@ function MainView() {
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [uploadSuccess, setUploadSuccess] = useState(false)
 
-  const [deleting, setDeleting] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null) // stores the id being deleted
+
+  // Track the selected file so we can show its name and offer a clear button
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -34,9 +35,22 @@ function MainView() {
     fetchFiles()
   }, [])
 
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setSelectedFile(e.target.files?.[0] ?? null)
+    setUploadError(null)
+    setUploadSuccess(false)
+  }
+
+  function handleClearFile() {
+    setSelectedFile(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+    setUploadError(null)
+    setUploadSuccess(false)
+  }
+
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault()
-    const file = fileInputRef.current?.files?.[0]
+    const file = selectedFile
     if (!file) return
 
     setUploading(true)
@@ -45,6 +59,7 @@ function MainView() {
     try {
       await filesApi.uploadFile(file)
       setUploadSuccess(true)
+      setSelectedFile(null)
       if (fileInputRef.current) fileInputRef.current.value = ''
       await fetchFiles()
     } catch (err: unknown) {
@@ -54,12 +69,12 @@ function MainView() {
     }
   }
 
-  async function handleDelete(filename: string) {
-    if (!confirm(`Delete "${filename}"?`)) return
-    setDeleting(filename)
+  async function handleDelete(id: string, fileName: string) {
+    if (!confirm(`Delete "${fileName}"?`)) return
+    setDeleting(id)
     try {
-      await filesApi.deleteFile(filename)
-      setFiles(prev => prev.filter(f => f !== filename))
+      await filesApi.deleteFile(id)
+      setFiles(prev => prev.filter(f => f.id !== id))
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Delete failed')
     } finally {
@@ -79,13 +94,63 @@ function MainView() {
       <section style={{ marginBottom: '2rem', padding: '1rem', border: '1px solid var(--border)', borderRadius: '6px' }}>
         <h3 style={{ margin: '0 0 0.75rem' }}>Upload a file</h3>
         <form onSubmit={handleUpload} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          {/* Hidden native file input */}
           <input
             ref={fileInputRef}
             type="file"
-            required
-            style={{ flex: 1, minWidth: '200px' }}
+            onChange={handleFileChange}
+            style={{ display: 'none' }}
           />
-          <button type="submit" disabled={uploading} style={btnStyle('primary')}>
+
+          {/* Custom file picker area */}
+          {selectedFile ? (
+            <span style={{
+              flex: 1,
+              minWidth: '200px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.35rem 0.6rem',
+              border: '1px solid var(--border)',
+              borderRadius: '4px',
+              fontSize: '0.9rem',
+              color: 'var(--text)',
+              background: 'var(--code-bg)',
+              overflow: 'hidden',
+            }}>
+              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {selectedFile.name}
+              </span>
+              <button
+                type="button"
+                onClick={handleClearFile}
+                title="Remove selected file"
+                style={{
+                  flexShrink: 0,
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: '#b91b1b',
+                  fontWeight: 700,
+                  fontSize: '1rem',
+                  lineHeight: 1,
+                  padding: '0 2px',
+                }}
+              >
+                ✕
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              style={{ ...btnStyle('secondary'), flex: 1, minWidth: '200px', textAlign: 'left' }}
+            >
+              Choose file…
+            </button>
+          )}
+
+          <button type="submit" disabled={uploading || !selectedFile} style={btnStyle('primary')}>
             {uploading ? 'Uploading…' : 'Upload'}
           </button>
         </form>
@@ -113,16 +178,16 @@ function MainView() {
               </tr>
             </thead>
             <tbody>
-              {files.map(filename => (
-                <tr key={filename} style={{ borderBottom: '1px solid var(--border)' }}>
-                  <td style={tdStyle}>{filename}</td>
+              {files.map(file => (
+                <tr key={file.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                  <td style={tdStyle}>{file.fileName}</td>
                   <td style={{ ...tdStyle, textAlign: 'right' }}>
                     <button
-                      onClick={() => handleDelete(filename)}
-                      disabled={deleting === filename}
+                      onClick={() => handleDelete(file.id, file.fileName)}
+                      disabled={deleting === file.id}
                       style={btnStyle('danger')}
                     >
-                      {deleting === filename ? '…' : 'Delete'}
+                      {deleting === file.id ? '…' : 'Delete'}
                     </button>
                   </td>
                 </tr>

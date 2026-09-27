@@ -1,25 +1,32 @@
+# .NET build artifacts
 **/bin
 **/obj
 **/out
-**/.vscode
-**/.vs
-**/.idea
 **/TestResults
 **/*.user
 **/*.suo
 .dotnet
 .Microsoft.DotNet.ImageBuilder
-.git
-.vs
-node_modules
-**/vue/
 
-node_modules
-**/node_modules
+# IDE / editor
 **/.vscode
 **/.vs
 **/.idea
+.vscode
+.vs
+
+# Git
 .git
 .gitignore
+
+# Node / Frontend
+**/node_modules
+Frontend/dist
+Frontend/.env
+Frontend/.env.*
+
+# Docs / misc
 *.md
 docs/
+.DS_Store
+**/.DS_Store

@@ -139,7 +139,7 @@ public class FilesController : ControllerBase
     // POST: api/v1/Files
     [HttpPost]
     public async Task<ActionResult<FileResponseDto>> Create(
-        IFormFile file)
+        [FromForm] IFormFile file)
     {
         var userId = GetCurrentUserId();
 
