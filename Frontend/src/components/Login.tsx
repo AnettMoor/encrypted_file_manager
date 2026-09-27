@@ -1,13 +1,18 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import reactLogo from './../assets/react.svg'
 import './../styles/App.css'
 import { authApi } from './../api/auth'
+import { useAuth } from './../context/authContext'
 
 function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+
+  const { setAccessToken } = useAuth()
+  const navigate = useNavigate()
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -16,9 +21,9 @@ function Login() {
     try {
       const result = await authApi.login(email, password)
       // Refresh token is set as HttpOnly cookie by the server automatically
-      // Store JWT access token in memory / auth context
-      console.log('Logged in, JWT:', result.jwt)
-      // TODO: store JWT in auth context and redirect
+      // Store JWT access token in auth context (in-memory only — never persisted)
+      setAccessToken(result.jwt)
+      navigate('/', { replace: true })
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Login failed'
       setError(message)
