@@ -385,11 +385,9 @@ static void SetupAppData(IApplicationBuilder app, IWebHostEnvironment env, IConf
         AppDataInit.MigrateDatabase(context);
     }
 
-    if (configuration.GetValue<bool>("DataInitialization:SeedIdentity"))
-    {
-        logger.LogInformation("SeedIdentity");
-        AppDataInit.SeedIdentity();
-    }
+    // Always seed required roles — the app cannot function without them.
+    logger.LogInformation("SeedIdentity (required roles)");
+    AppDataInit.SeedIdentity(roleManager);
 
     if (configuration.GetValue<bool>("DataInitialization:SeedData"))
     {

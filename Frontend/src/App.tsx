@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Header from './components/Header'
 import Login from './components/Login'
+import SignUp from './components/SignUp'
 import { useAuth } from './context/authContext'
 
 /** Placeholder until the real dashboard/files page is built */
@@ -26,6 +27,10 @@ function App() {
         <Route
           path="/login"
           element={isAuthenticated ? <Navigate to="/" replace /> : <Login />}
+        />
+        <Route
+          path="/signup"
+          element={isAuthenticated ? <Navigate to="/" replace /> : <SignUp />}
         />
         <Route
           path="/"

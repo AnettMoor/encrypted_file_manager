@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import reactLogo from './../assets/react.svg'
 import './../styles/App.css'
 import { authApi } from './../api/auth'
@@ -53,7 +53,7 @@ function Login() {
         </form>
 
         <p>
-          Don't have an account? <a href="#">Sign up</a>
+          Don't have an account? <Link to="/signup">Sign up</Link>
         </p>
       </div>
     </main>
