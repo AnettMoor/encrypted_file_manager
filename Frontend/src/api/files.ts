@@ -29,6 +29,21 @@ export const filesApi = {
         })
     },
 
+    // GET /{id}/download — streams the decrypted file and triggers a browser download
+    async downloadFile(id: string, fileName: string): Promise<void> {
+        const response = await apiClient.get(`/${BASE_PATH}/${id}/download`, {
+            responseType: 'blob',
+        })
+        const url = URL.createObjectURL(response.data as Blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = fileName
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+    },
+
     // DELETE by GUID id
     async deleteFile(id: string): Promise<void> {
         await apiClient.delete(`/${BASE_PATH}/${id}`)

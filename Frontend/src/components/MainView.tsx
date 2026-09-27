@@ -12,6 +12,7 @@ function MainView() {
   const [uploadSuccess, setUploadSuccess] = useState(false)
 
   const [deleting, setDeleting] = useState<string | null>(null) // stores the id being deleted
+  const [downloading, setDownloading] = useState<string | null>(null) // stores the id being downloaded
 
   // Track the selected file so we can show its name and offer a clear button
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
@@ -69,6 +70,17 @@ function MainView() {
     }
   }
 
+  async function handleDownload(id: string, fileName: string) {
+    setDownloading(id)
+    try {
+      await filesApi.downloadFile(id, fileName)
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Download failed')
+    } finally {
+      setDownloading(null)
+    }
+  }
+
   async function handleDelete(id: string, fileName: string) {
     if (!confirm(`Delete "${fileName}"?`)) return
     setDeleting(id)
@@ -102,18 +114,20 @@ function MainView() {
             style={{ display: 'none' }}
           />
 
-          {/* Custom file picker area */}
+          {/* Custom file picker area — fixed height so it doesn't grow when a file is chosen */}
           {selectedFile ? (
             <span style={{
               flex: 1,
               minWidth: '200px',
+              boxSizing: 'border-box',
+              height: '2rem',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '0.4rem',
-              padding: '0.35rem 0.6rem',
+              padding: '0 0.6rem',
               border: '1px solid var(--border)',
               borderRadius: '4px',
-              fontSize: '0.9rem',
+              fontSize: '0.8rem',
               color: 'var(--text)',
               background: 'var(--code-bg)',
               overflow: 'hidden',
@@ -132,7 +146,7 @@ function MainView() {
                   cursor: 'pointer',
                   color: '#b91b1b',
                   fontWeight: 700,
-                  fontSize: '1rem',
+                  fontSize: '0.9rem',
                   lineHeight: 1,
                   padding: '0 2px',
                 }}
@@ -144,7 +158,14 @@ function MainView() {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              style={{ ...btnStyle('secondary'), flex: 1, minWidth: '200px', textAlign: 'left' }}
+              style={{
+                ...btnStyle('secondary'),
+                flex: 1,
+                minWidth: '200px',
+                height: '2rem',
+                boxSizing: 'border-box',
+                textAlign: 'left',
+              }}
             >
               Choose file…
             </button>
@@ -170,30 +191,41 @@ function MainView() {
         )}
 
         {!loading && !error && files.length > 0 && (
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                <th style={thStyle}>File name</th>
-                <th style={{ ...thStyle, width: '90px', textAlign: 'right' }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {files.map(file => (
-                <tr key={file.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                  <td style={tdStyle}>{file.fileName}</td>
-                  <td style={{ ...tdStyle, textAlign: 'right' }}>
-                    <button
-                      onClick={() => handleDelete(file.id, file.fileName)}
-                      disabled={deleting === file.id}
-                      style={btnStyle('danger')}
-                    >
-                      {deleting === file.id ? '…' : 'Delete'}
-                    </button>
-                  </td>
+          <div style={{ maxHeight: '400px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: '6px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, background: 'var(--bg, #fff)', zIndex: 1 }}>
+                  <th style={thStyle}>File name</th>
+                  <th style={{ ...thStyle, width: '1%', textAlign: 'right', whiteSpace: 'nowrap' }}>Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {files.map(file => (
+                  <tr key={file.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                    <td style={tdStyle}>{file.fileName}</td>
+                    <td style={{ ...tdStyle, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <span style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                        <button
+                          onClick={() => handleDownload(file.id, file.fileName)}
+                          disabled={downloading === file.id}
+                          style={btnStyle('primary')}
+                        >
+                          {downloading === file.id ? '…' : 'Download'}
+                        </button>
+                        <button
+                          onClick={() => handleDelete(file.id, file.fileName)}
+                          disabled={deleting === file.id}
+                          style={btnStyle('danger')}
+                        >
+                          {deleting === file.id ? '…' : 'Delete'}
+                        </button>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </main>
@@ -217,12 +249,13 @@ const tdStyle: React.CSSProperties = {
 
 function btnStyle(variant: 'primary' | 'secondary' | 'danger'): React.CSSProperties {
   const base: React.CSSProperties = {
-    padding: '0.4rem 0.9rem',
+    padding: '0.3rem 0.6rem',
     border: 'none',
     borderRadius: '4px',
     cursor: 'pointer',
-    fontSize: '0.9rem',
+    fontSize: '0.8rem',
     fontFamily: 'inherit',
+    whiteSpace: 'nowrap',
   }
   if (variant === 'primary')   return { ...base, background: '#38a169', color: '#fff' }
   if (variant === 'danger')    return { ...base, background: '#b91b1b', color: '#fff' }
