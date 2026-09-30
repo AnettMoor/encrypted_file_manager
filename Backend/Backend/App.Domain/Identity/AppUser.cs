@@ -1,12 +1,9 @@
-using System.ComponentModel;
-using App.Domain.Entities;
 using Microsoft.AspNetCore.Identity;
 
 namespace App.Domain.Identity;
 
 public class AppUser : IdentityUser<Guid>
 {
-    public string? Username { get; set; }
     
     
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

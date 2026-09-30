@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace App.Infrastructure.Services;
 
 // Infrastructure implementation of <see cref="IAuthService"/>.
-///Lives in Infrastructure because it depends on ASP.NET Identity (UserManager, SignInManager)
+// Lives in Infrastructure because it depends on ASP.NET Identity (UserManager, SignInManager)
 // and IConfiguration for JWT settings.
 public class AuthService : IAuthService
 {
@@ -56,7 +56,7 @@ public class AuthService : IAuthService
         var refreshToken = new AppRefreshToken();
         var appUser = new AppUser
         {
-            Username = username,
+            UserName = username,
             PasswordHash = password.GetHashCode().ToString(),
             RefreshTokens = new List<AppRefreshToken> { refreshToken }
         };

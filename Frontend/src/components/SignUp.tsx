@@ -55,7 +55,7 @@ function SignUp() {
         <form className="login-form" onSubmit={handleSubmit}>
         
           <input
-            type="username"
+            type="text"
             placeholder="Username"
             value={username}
             onChange={(e) => setUsername(e.target.value)}

@@ -46,7 +46,7 @@ function Login() {
 
       <div className="login-container">
         <form className="login-form" onSubmit={handleSubmit}>
-          <input type="username" onChange={(e) => setUsername(e.target.value)}/>
+          <input type="text" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)}/>
           <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)}/>
           {error && <p style={{ color: 'red', margin: 0 }}>{error}</p>}
           <button type="submit" disabled={loading}>{loading ? 'Logging in…' : 'Log In'}</button>
