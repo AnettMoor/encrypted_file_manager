@@ -21,11 +21,11 @@ public class FileRepository
         return await base.AllAsync(appUserId);
     }
 
-    public async Task<FileEntity?> GetByIdTrackingAsync(Guid id)
+    public async Task<FileEntity?> GetByIdTrackingAsync(Guid id, Guid appUserId)
     {
         return await RepositoryDbSet
             .AsTracking()
-            .SingleOrDefaultAsync(x => x.Id == id);
+            .SingleOrDefaultAsync(x => x.Id == id && x.AppUserId == appUserId);
     }
 
     public async Task<FileEntity?> GetByIdForUserTrackingAsync(Guid id, Guid appUserId)
