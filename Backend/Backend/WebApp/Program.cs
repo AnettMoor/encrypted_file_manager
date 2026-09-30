@@ -73,12 +73,13 @@ builder.Services
 builder.Services.AddIdentity<AppUser, AppRole>(options => 
     {
         options.SignIn.RequireConfirmedAccount = false;
-        // Configure password requirements to allow "3" as password
-        options.Password.RequireDigit = false;
-        options.Password.RequireLowercase = false;
-        options.Password.RequireUppercase = false;
-        options.Password.RequireNonAlphanumeric = false;
-        options.Password.RequiredLength = 1;
+        // password policy
+        options.Password.RequireDigit = true;
+        options.Password.RequireLowercase = true;
+        options.Password.RequireUppercase = true;
+        options.Password.RequireNonAlphanumeric = true;
+        options.Password.RequiredLength = 12;
+        options.Password.RequiredUniqueChars = 6;
     })
     .AddDefaultUI()
     .AddEntityFrameworkStores<AppDbContext>()
