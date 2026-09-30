@@ -169,21 +169,13 @@ public class AppDbContext : IdentityDbContext<
                     .HasConversion(encryptedConverter);
             });
 
-            // AppUser — PII: email address and username
-            builder.Entity<AppUser>(b =>
-            {
-                b.Property(u => u.Email)
-                    .HasConversion(encryptedConverter);
-
-                b.Property(u => u.NormalizedEmail)
-                    .HasConversion(encryptedConverter);
-
-                b.Property(u => u.UserName)
-                    .HasConversion(encryptedConverter);
-
-                b.Property(u => u.NormalizedUserName)
-                    .HasConversion(encryptedConverter);
-            });
+            // AppUser — UserName/NormalizedUserName and Email/NormalizedEmail are intentionally
+            // NOT encrypted here because ASP.NET Identity uses them as equality-lookup keys
+            // (FindByNameAsync / FindByEmailAsync generate WHERE NormalizedUserName = @value).
+            // Non-deterministic AES-256-GCM produces a different ciphertext for every call,
+            // so those lookups would always return null.
+            // Passwords are already protected by Identity's PBKDF2 hash and are never stored
+            // in plaintext, so omitting column encryption on these fields does not expose credentials.
         }
     }
 }

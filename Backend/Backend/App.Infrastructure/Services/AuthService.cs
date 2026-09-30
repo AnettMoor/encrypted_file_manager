@@ -76,15 +76,6 @@ public class AuthService : IAuthService
                 roleResult.Errors.First().Description);
         }
 
-        // Re-fetch user to get generated data
-        appUser = await _userManager.FindByNameAsync(username);
-        if (appUser == null)
-        {
-            _logger.LogWarning("User not found after registration");
-            return JwtAuthResult.Fail(AuthErrorType.UserNotFound,
-                "User not found after registration");
-        }
-
         var jwt = await GenerateJwtAsync(appUser, expiresInSeconds);
         return JwtAuthResult.Success(jwt, refreshToken.RefreshToken);
     }
