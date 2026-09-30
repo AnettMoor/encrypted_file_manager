@@ -43,10 +43,12 @@ public class AuthController : ControllerBase
 
         if (!result.Succeeded)
         {
-            // Return generic error to prevent user enumeration
-            return result.ErrorType == AuthErrorType.UserAlreadyExists
-                ? Conflict(new { message = "Registration failed." })
-                : BadRequest(new { message = "Registration failed." });
+            // Keep generic message only for UserAlreadyExists to prevent user enumeration (A07).
+            // Password validation errors are safe to expose — they are not user-enumeration vectors.
+            if (result.ErrorType == AuthErrorType.UserAlreadyExists)
+                return Conflict(new { message = "Registration failed." });
+
+            return BadRequest(new { message = result.ErrorMessage });
         }
 
         SetRefreshTokenCookie(result.RefreshToken!);

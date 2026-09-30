@@ -5,22 +5,47 @@ import './../styles/App.css'
 import { authApi } from './../api/auth'
 import { useAuth } from './../context/authContext'
 
+// Mirrors the password policy configured in Program.cs (ASP.NET Identity options).
+// Keeps client-side feedback in sync with server-side rules so users see errors instantly.
+function validatePassword(pw: string): string[] {
+  const errors: string[] = []
+  if (pw.length < 12)              errors.push('At least 12 characters required.')
+  if (!/[A-Z]/.test(pw))           errors.push('At least one uppercase letter required.')
+  if (!/[a-z]/.test(pw))           errors.push('At least one lowercase letter required.')
+  if (!/[0-9]/.test(pw))           errors.push('At least one digit required.')
+  if (!/[^a-zA-Z0-9]/.test(pw))   errors.push('At least one special character required.')
+  if (new Set(pw).size < 6)        errors.push('At least 6 unique characters required.')
+  return errors
+}
+
 function SignUp() {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordErrors, setPasswordErrors] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   const { setAccessToken } = useAuth()
   const navigate = useNavigate()
 
+  function handlePasswordChange(value: string) {
+    setPassword(value)
+    setPasswordErrors(value ? validatePassword(value) : [])
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
 
+    const pwErrors = validatePassword(password)
+    if (pwErrors.length > 0) {
+      setPasswordErrors(pwErrors)
+      return
+    }
+
     if (password !== confirmPassword) {
-      setError('Passwords do not match')
+      setError('Passwords do not match.')
       return
     }
 
@@ -32,7 +57,7 @@ function SignUp() {
       setAccessToken(result.jwt)
       navigate('/', { replace: true })
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Registration failed'
+      const message = err instanceof Error ? err.message : 'Registration failed.'
       setError(message)
     } finally {
       setLoading(false)
@@ -65,9 +90,16 @@ function SignUp() {
             type="password"
             placeholder="Password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => handlePasswordChange(e.target.value)}
             required
           />
+          {passwordErrors.length > 0 && (
+            <ul style={{ color: 'red', margin: 0, paddingLeft: '1.2em', textAlign: 'left' }}>
+              {passwordErrors.map((msg) => (
+                <li key={msg} style={{ fontSize: '0.85em' }}>{msg}</li>
+              ))}
+            </ul>
+          )}
           <input
             type="password"
             placeholder="Confirm Password"

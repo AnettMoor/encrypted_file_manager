@@ -65,8 +65,8 @@ public class AuthService : IAuthService
         var result = await _userManager.CreateAsync(appUser, password);
         if (!result.Succeeded)
         {
-            return JwtAuthResult.Fail(AuthErrorType.RegistrationFailed,
-                result.Errors.First().Description);
+            var errors = string.Join(" ", result.Errors.Select(e => e.Description));
+            return JwtAuthResult.Fail(AuthErrorType.RegistrationFailed, errors);
         }
 
         // Add the Normal Identity role
