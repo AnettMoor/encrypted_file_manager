@@ -11,11 +11,23 @@ public class JwtAuthResult
     public string? ErrorMessage { get; set; }
     public AuthErrorType ErrorType { get; set; }
 
+    // When the account lockout expires (UTC). Populated only when ErrorType is AccountLocked.
+    public DateTimeOffset? LockoutEnd { get; set; }
+
     public static JwtAuthResult Success(string jwt, string refreshToken) =>
         new() { Succeeded = true, Jwt = jwt, RefreshToken = refreshToken };
 
     public static JwtAuthResult Fail(AuthErrorType errorType, string message) =>
         new() { Succeeded = false, ErrorType = errorType, ErrorMessage = message };
+
+    public static JwtAuthResult FailLocked(DateTimeOffset lockoutEnd) =>
+        new()
+        {
+            Succeeded = false,
+            ErrorType = AuthErrorType.AccountLocked,
+            ErrorMessage = "Login error",
+            LockoutEnd = lockoutEnd
+        };
 }
 
 /// <summary>
@@ -43,5 +55,6 @@ public enum AuthErrorType
     InvalidCredentials,
     InvalidToken,
     InvalidRefreshToken,
-    RegistrationFailed
+    RegistrationFailed,
+    AccountLocked
 }

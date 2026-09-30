@@ -80,6 +80,10 @@ builder.Services.AddIdentity<AppUser, AppRole>(options =>
         options.Password.RequireNonAlphanumeric = true;
         options.Password.RequiredLength = 8;
         options.Password.RequiredUniqueChars = 6;
+        // Brute-force lockout: lock account for 24 hours after 5 consecutive failures (A07)
+        options.Lockout.AllowedForNewUsers = true;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromDays(1);
     })
     .AddDefaultUI()
     .AddEntityFrameworkStores<AppDbContext>()

@@ -100,7 +100,35 @@ public class AuthService : IAuthService
             return JwtAuthResult.Fail(AuthErrorType.InvalidCredentials, "User/Password problem");
         }
 
-        var result = await _signInManager.CheckPasswordSignInAsync(appUser, password, false);
+        // Check if the account is already locked out before attempting password check.
+        // Return the same generic error as a wrong password to prevent lockout enumeration (A07).
+        if (await _userManager.IsLockedOutAsync(appUser))
+        {
+            _logger.LogWarning("Login blocked: account locked for user {UserId}", appUser.Id);
+            await LogLoginAttemptAsync(appUser.Id, success: false, errorMessage: "Account locked out (pre-check)");
+            return JwtAuthResult.Fail(AuthErrorType.InvalidCredentials, "User/Password problem");
+        }
+
+        // lockoutOnFailure: true — Identity increments AccessFailedCount and triggers lockout at the threshold
+        var result = await _signInManager.CheckPasswordSignInAsync(appUser, password, lockoutOnFailure: true);
+
+        if (result.IsLockedOut)
+        {
+            // Override the default lockout duration with a random window between 8 and 12 hours
+            // to make timing-based enumeration harder (A07).
+            var jitter = TimeSpan.FromHours(8 + Random.Shared.NextDouble() * 4);
+            var randomLockoutEnd = DateTimeOffset.UtcNow.Add(jitter);
+            await _userManager.SetLockoutEndDateAsync(appUser, randomLockoutEnd);
+
+            _logger.LogWarning(
+                "Account locked after failed attempts for user {UserId} until {LockoutEnd}",
+                appUser.Id, randomLockoutEnd);
+            await LogLoginAttemptAsync(appUser.Id, success: false, errorMessage: "Account locked out");
+
+            // Return the same generic error — do not reveal that the account is locked (A07)
+            return JwtAuthResult.Fail(AuthErrorType.InvalidCredentials, "User/Password problem");
+        }
+
         if (!result.Succeeded)
         {
             _logger.LogWarning("Login failed: wrong password for user {UserId}", appUser.Id);

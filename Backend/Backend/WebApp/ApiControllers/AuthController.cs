@@ -75,7 +75,8 @@ public class AuthController : ControllerBase
 
         if (!result.Succeeded)
         {
-            // Generic error message to prevent user enumeration (A07)
+            // Generic error message for all failures — do not reveal whether the account
+            // is locked, the username exists, or the password is wrong (A07).
             return Unauthorized(new { message = "Invalid credentials." });
         }
 
