@@ -39,8 +39,7 @@ public class AuthController : ControllerBase
         var result = await _authService.RegisterAsync(
             dto.Username,
             dto.Password,
-            dto.RefreshTokens
-        );
+            JwtExpiresInSeconds);
 
         if (!result.Succeeded)
         {

@@ -16,8 +16,6 @@ public class RegisterRequestDto
     [MinLength(8)]
     [StringLength(128)]
     public string Password { get; set; } = default!;
-    
-    public List<AppRefreshToken> RefreshTokens { get; set; } = default!
 
 // Request DTO for user login with validation attributes.
     public class LoginRequestDto
