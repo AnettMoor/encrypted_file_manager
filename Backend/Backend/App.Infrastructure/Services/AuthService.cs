@@ -57,7 +57,6 @@ public class AuthService : IAuthService
         var appUser = new AppUser
         {
             UserName = username,
-            PasswordHash = password.GetHashCode().ToString(),
             RefreshTokens = new List<AppRefreshToken> { refreshToken }
         };
         refreshToken.AppUser = appUser;

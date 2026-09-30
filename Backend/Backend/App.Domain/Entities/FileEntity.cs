@@ -1,10 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using App.Domain.Identity;
+using Base.Contracts.Domain;
 using Base.Domain;
 
 namespace App.Domain.Entities;
 
-public class FileEntity : BaseEntity, ISoftDelete
+public class FileEntity : BaseEntity, ISoftDelete, IAppUserId
 {
     // Ownership
     [Required] 
