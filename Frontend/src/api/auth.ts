@@ -4,21 +4,19 @@ import { apiClient } from "./client";
 export const authApi = {
 
     //POST /api/v1/auth/login
-    async login(email: string, password: string): Promise<JWTResponse> {
+    async login(username: string, password: string): Promise<JWTResponse> {
         const response = await apiClient.post<JWTResponse>('/auth/login', {
-            email,
+            username,
             password,
         })
         return response.data
     },
 
     //POST /api/v1/auth/register
-    async register(email: string, password: string, firstName: string, lastName: string): Promise<JWTResponse> {
+    async register(username: string, password: string): Promise<JWTResponse> {
         const response = await apiClient.post<JWTResponse>('/auth/register', {
-            email,
+            username,
             password,
-            firstName,
-            lastName,
         })
         return response.data
     },
