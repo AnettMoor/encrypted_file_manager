@@ -70,6 +70,49 @@ database, Docker / Docker Compose for local orchestration.
   reuse of an invalidated token revokes all of that user's sessions.
 - All traffic between the browser and the API is served over HTTPS/TLS.
 
+### Always Encrypted — client-side column encryption
+
+Sensitive database columns are protected with a client-side encryption
+scheme that mirrors SQL Server's **Always Encrypted** feature.  Encryption
+and decryption happen entirely inside the .NET application process (the
+"client"), so the database server never sees plaintext values:
+
+| Layer | What the server sees |
+|-------|----------------------|
+| Network (app → DB) | AES-256-GCM ciphertext (Base64) |
+| DB server memory | AES-256-GCM ciphertext (Base64) |
+| DB disk / WAL / backups | AES-256-GCM ciphertext (Base64) |
+
+**Protected columns:**
+
+| Table | Columns |
+|-------|---------|
+| `AuditLogs` | `IpAddress`, `Action`, `Details`, `BeforeAction`, `AfterAction` |
+| `LoginAttempts` | `IpAddress`, `OutCome`, `ErrorMessage` |
+| `AspNetUsers` | `Email`, `NormalizedEmail`, `UserName`, `NormalizedUserName` |
+
+**Key hierarchy (mirrors Always Encrypted):**
+
+- **Column Master Key (CMK)** — a 32-byte AES-256 key stored *outside* the
+  database in `Encryption:ColumnMasterKey` (appsettings / environment
+  variable / key vault).  The database server never has access to it.
+- **Column Encryption Key (CEK)** — a fresh 12-byte random nonce is
+  generated for every write, so the same plaintext always produces a
+  different ciphertext (randomised / non-deterministic encryption).
+
+**Wire format** stored in each column (Base64-encoded):
+
+```
+[ 1 byte version | 12 bytes nonce | 16 bytes GCM tag | N bytes ciphertext ]
+```
+
+**Implementation:**
+
+- [`IColumnEncryptionService`](Backend/Backend/App.Application/Interfaces/IColumnEncryptionService.cs) — interface
+- [`ColumnEncryptionService`](Backend/Backend/App.Application/Services/ColumnEncryptionService.cs) — AES-256-GCM implementation
+- [`EncryptedConverter`](Backend/Backend/App.Infrastructure/Converters/EncryptedConverter.cs) — EF Core `ValueConverter` that wires encryption into the ORM read/write path
+- [`AppDbContext.OnModelCreating`](Backend/Backend/App.Infrastructure/Services/AppDbContext.cs) — applies the converter to every sensitive column
+
 ## Running locally
 
 ### Prerequisites

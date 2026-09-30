@@ -1,8 +1,10 @@
 using System.Linq.Expressions;
 
+using App.Application.Interfaces;
 using App.Domain;
 using App.Domain.Entities;
 using App.Domain.Identity;
+using App.Infrastructure.Converters;
 
 using Base.Contracts.Domain;
 
@@ -13,23 +15,39 @@ using Microsoft.EntityFrameworkCore;
 
 namespace App.Infrastructure;
 
-/// <summary>
-/// Database context for the encrypted file manager.
-/// Stores users, roles, refresh tokens, encrypted file metadata, audit logs,
-/// login attempts and the data-protection key ring.
-/// </summary>
-public class AppDbContext(DbContextOptions<AppDbContext> options)
-    : IdentityDbContext<
-        AppUser,
-        AppRole,
-        Guid,
-        IdentityUserClaim<Guid>,
-        AppUserRole,
-        IdentityUserLogin<Guid>,
-        IdentityRoleClaim<Guid>,
-        IdentityUserToken<Guid>>(options),
-      IDataProtectionKeyContext
+public class AppDbContext : IdentityDbContext<
+    AppUser,
+    AppRole,
+    Guid,
+    IdentityUserClaim<Guid>,
+    AppUserRole,
+    IdentityUserLogin<Guid>,
+    IdentityRoleClaim<Guid>,
+    IdentityUserToken<Guid>>,
+    IDataProtectionKeyContext
 {
+    private readonly IColumnEncryptionService? _columnEncryption;
+
+
+    // Runtime constructor — receives the column-encryption service from DI.
+    public AppDbContext(
+        DbContextOptions<AppDbContext> options,
+        IColumnEncryptionService columnEncryptionService)
+        : base(options)
+    {
+        _columnEncryption = columnEncryptionService;
+    }
+
+
+    // Design-time constructor used by EF Core tooling (migrations).
+    // Column encryption is disabled so that <c>dotnet ef migrations add</c> works
+    // without a running DI container.
+    public AppDbContext(DbContextOptions<AppDbContext> options)
+        : base(options)
+    {
+        _columnEncryption = null;
+    }
+
     public Guid? TenantId { get; set; }
 
     // Application / Identity
@@ -113,5 +131,59 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
         });
+
+        // ── Always Encrypted: client-side column encryption: auditlog, loginattempt, appuser
+        if (_columnEncryption is not null)
+        {
+            var encryptedConverter = new EncryptedConverter(_columnEncryption);
+
+            // AuditLog — sensitive forensic data
+            builder.Entity<AuditLog>(b =>
+            {
+                b.Property(a => a.IpAddress)
+                    .HasConversion(encryptedConverter);
+
+                b.Property(a => a.Action)
+                    .HasConversion(encryptedConverter);
+
+                b.Property(a => a.Details)
+                    .HasConversion(encryptedConverter);
+
+                b.Property(a => a.BeforeAction)
+                    .HasConversion(encryptedConverter);
+
+                b.Property(a => a.AfterAction)
+                    .HasConversion(encryptedConverter);
+            });
+
+            // LoginAttempt — sensitive authentication telemetry
+            builder.Entity<LoginAttempt>(b =>
+            {
+                b.Property(l => l.IpAddress)
+                    .HasConversion(encryptedConverter);
+
+                b.Property(l => l.OutCome)
+                    .HasConversion(encryptedConverter);
+
+                b.Property(l => l.ErrorMessage)
+                    .HasConversion(encryptedConverter);
+            });
+
+            // AppUser — PII: email address and username
+            builder.Entity<AppUser>(b =>
+            {
+                b.Property(u => u.Email)
+                    .HasConversion(encryptedConverter);
+
+                b.Property(u => u.NormalizedEmail)
+                    .HasConversion(encryptedConverter);
+
+                b.Property(u => u.UserName)
+                    .HasConversion(encryptedConverter);
+
+                b.Property(u => u.NormalizedUserName)
+                    .HasConversion(encryptedConverter);
+            });
+        }
     }
 }

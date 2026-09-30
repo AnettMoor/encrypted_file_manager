@@ -265,6 +265,15 @@ builder.Services.AddScoped<App.Application.Interfaces.IEncryptionService>(
     _ => new App.Application.Services.EncryptionService(
         System.Text.Encoding.UTF8.GetBytes(encryptionKey)));
 
+// Register column-level encryption service (Always Encrypted pattern).
+// Singleton because it is stateless — it only holds the Column Master Key.
+// The CMK lives outside the database (configuration / environment / key vault), so the database server never has access to it.
+var columnMasterKey = builder.Configuration.GetValue<string>("Encryption:ColumnMasterKey")
+    ?? encryptionKey; // fall back to the file-encryption key in development
+builder.Services.AddSingleton<App.Application.Interfaces.IColumnEncryptionService>(
+    _ => new App.Application.Services.ColumnEncryptionService(
+        System.Text.Encoding.UTF8.GetBytes(columnMasterKey)));
+
 // Register file storage service (stores encrypted bytes on local disk)
 builder.Services.AddScoped<App.Application.Interfaces.IFileStorageService, LocalFileStorageService>();
 
