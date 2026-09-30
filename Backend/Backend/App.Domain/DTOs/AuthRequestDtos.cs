@@ -1,61 +1,50 @@
 using System.ComponentModel.DataAnnotations;
+using App.Domain.Identity;
 
 namespace App.Domain.DTOs;
 
-/// <summary>
-/// Request DTO for user registration with validation attributes.
-/// </summary>
+
+// Request DTO for user registration with validation attributes.
 public class RegisterRequestDto
 {
     [Required]
-    [EmailAddress]
+    [MinLength(1)]
     [StringLength(256)]
-    public string Email { get; set; } = default!;
+    public string Username { get; set; } = default!;
 
     [Required]
-    [MinLength(1)]
+    [MinLength(8)]
     [StringLength(128)]
     public string Password { get; set; } = default!;
+    
+    public List<AppRefreshToken> RefreshTokens { get; set; } = default!
 
-    [Required]
-    [MinLength(1)]
-    [StringLength(64)]
-    public string FirstName { get; set; } = default!;
+// Request DTO for user login with validation attributes.
+    public class LoginRequestDto
+    {
+        [Required]
+        [MinLength(1)]
+        [StringLength(256)]
+        public string Username { get; set; } = default!;
 
-    [Required]
-    [MinLength(1)]
-    [StringLength(64)]
-    public string LastName { get; set; } = default!;
-}
+        [Required]
+        [MinLength(8)]
+        [StringLength(128)]
+        public string Password { get; set; } = default!;
+    }
 
-/// <summary>
-/// Request DTO for user login with validation attributes.
-/// </summary>
-public class LoginRequestDto
-{
-    [Required]
-    [EmailAddress]
-    [StringLength(256)]
-    public string Email { get; set; } = default!;
 
-    [Required]
-    [MinLength(1)]
-    [StringLength(128)]
-    public string Password { get; set; } = default!;
-}
+// Request DTO for token refresh with validation attributes.
+    public class RefreshTokenRequestDto
+    {
+        [Required]
+        [MinLength(1)]
+        [StringLength(512)]
+        public string Jwt { get; set; } = default!;
 
-/// <summary>
-/// Request DTO for token refresh with validation attributes.
-/// </summary>
-public class RefreshTokenRequestDto
-{
-    [Required]
-    [MinLength(1)]
-    [StringLength(512)]
-    public string Jwt { get; set; } = default!;
-
-    [Required]
-    [MinLength(1)]
-    [StringLength(512)]
-    public string RefreshToken { get; set; } = default!;
+        [Required]
+        [MinLength(1)]
+        [StringLength(512)]
+        public string RefreshToken { get; set; } = default!;
+    }
 }

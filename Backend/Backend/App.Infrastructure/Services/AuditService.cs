@@ -39,7 +39,7 @@ public class AuditService : IAuditService
         await _dbContext.SaveChangesAsync();
     }
 
-    public async Task<IEnumerable<AuditLogDto>> GetLogsForTenantAsync(
+    public async Task<IEnumerable<AuditLogDto>> GetLogsForUserAsync(
         Guid tenantId, int page = 1, int pageSize = 50)
     {
         return await _dbContext.AuditLogs
@@ -49,7 +49,6 @@ public class AuditService : IAuditService
             .Select(e => new AuditLogDto
             {
                 Id = e.Id,
-                TenantId = tenantId,
                 UserId = e.AppUserId,
                 UserName = null,
                 EntityName = e.EntityName,
@@ -73,7 +72,6 @@ public class AuditService : IAuditService
             .Select(e => new AuditLogDto
             {
                 Id = e.Id,
-                TenantId = tenantId,
                 UserId = e.AppUserId,
                 UserName = null,
                 EntityName = e.EntityName,

@@ -7,10 +7,10 @@ namespace App.Domain.Contracts;
 public interface IAuthService
 {
     // Register a new user and return JWT + refresh token.
-    Task<JwtAuthResult> RegisterAsync(string email, string password, string firstName, string lastName, int expiresInSeconds);
+    Task<JwtAuthResult> RegisterAsync(string username, string password, int expiresInSeconds);
     
     // Authenticate a user by email/password and return JWT + refresh token.
-    Task<JwtAuthResult> LoginAsync(string email, string password, int expiresInSeconds);
+    Task<JwtAuthResult> LoginAsync(string username, string password, int expiresInSeconds);
     
     // Refresh an expired JWT using a valid refresh token. Rotates the refresh token.
     Task<JwtAuthResult> RefreshTokenAsync(string jwt, string refreshToken, int expiresInSeconds);

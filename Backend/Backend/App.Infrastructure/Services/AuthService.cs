@@ -41,25 +41,23 @@ public class AuthService : IAuthService
     }
     
     public async Task<JwtAuthResult> RegisterAsync(
-        string email, string password, string firstName, string lastName, int expiresInSeconds)
+        string username, string password, int expiresInSeconds)
     {
         // Check if user already exists
-        var existingUser = await _userManager.FindByEmailAsync(email);
+        var existingUser = await _userManager.FindByNameAsync(username);
         if (existingUser != null)
         {
-            _logger.LogWarning("Registration attempt for already-registered email");
+            _logger.LogWarning("Registration attempt for already-registered username");
             return JwtAuthResult.Fail(AuthErrorType.UserAlreadyExists,
-                "User is already registered");
+                "Registration failed");
         }
 
         // Create user with a refresh token
         var refreshToken = new AppRefreshToken();
         var appUser = new AppUser
         {
-            Email = email,
-            UserName = email,
-            FirstName = firstName,
-            LastName = lastName,
+            Username = username,
+            PasswordHash = password.GetHashCode().ToString(),
             RefreshTokens = new List<AppRefreshToken> { refreshToken }
         };
         refreshToken.AppUser = appUser;
@@ -80,7 +78,7 @@ public class AuthService : IAuthService
         }
 
         // Re-fetch user to get generated data
-        appUser = await _userManager.FindByEmailAsync(email);
+        appUser = await _userManager.FindByNameAsync(username);
         if (appUser == null)
         {
             _logger.LogWarning("User not found after registration");
@@ -93,9 +91,9 @@ public class AuthService : IAuthService
     }
 
 
-    public async Task<JwtAuthResult> LoginAsync(string email, string password, int expiresInSeconds)
+    public async Task<JwtAuthResult> LoginAsync(string username, string password, int expiresInSeconds)
     {
-        var appUser = await _userManager.FindByEmailAsync(email);
+        var appUser = await _userManager.FindByNameAsync(username);
         if (appUser == null)
         {
             // Generic message to prevent user enumeration (A07)
@@ -155,13 +153,13 @@ public class AuthService : IAuthService
             return JwtAuthResult.Fail(AuthErrorType.InvalidToken, "JWT validation fail");
         }
 
-        var userEmail = jwtToken.Claims.FirstOrDefault(x => x.Type == ClaimTypes.Email)?.Value;
-        if (userEmail == null)
+        var username = jwtToken.Claims.FirstOrDefault(x => x.Type == ClaimTypes.Name)?.Value;
+        if (username == null)
         {
-            return JwtAuthResult.Fail(AuthErrorType.InvalidToken, "No email in jwt");
+            return JwtAuthResult.Fail(AuthErrorType.InvalidToken, "No username in jwt");
         }
 
-        var appUser = await _userManager.FindByEmailAsync(userEmail);
+        var appUser = await _userManager.FindByNameAsync(username);
         if (appUser == null)
         {
             return JwtAuthResult.Fail(AuthErrorType.UserNotFound, "User not found");

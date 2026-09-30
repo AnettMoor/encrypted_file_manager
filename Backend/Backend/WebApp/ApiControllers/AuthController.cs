@@ -37,11 +37,10 @@ public class AuthController : ControllerBase
             return BadRequest(ModelState);
 
         var result = await _authService.RegisterAsync(
-            dto.Email,
+            dto.Username,
             dto.Password,
-            dto.FirstName,
-            dto.LastName,
-            JwtExpiresInSeconds);
+            dto.RefreshTokens
+        );
 
         if (!result.Succeeded)
         {
@@ -63,13 +62,13 @@ public class AuthController : ControllerBase
     [HttpPost("login")]
     [EnableRateLimiting("LoginPolicy")]
     public async Task<ActionResult<JwtResponseDto>> Login(
-        [FromBody] LoginRequestDto dto)
+        [FromBody] RegisterRequestDto.LoginRequestDto dto)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);
 
         var result = await _authService.LoginAsync(
-            dto.Email,
+            dto.Username,
             dto.Password,
             JwtExpiresInSeconds);
 
@@ -89,7 +88,7 @@ public class AuthController : ControllerBase
     // POST: api/v1/auth/refresh-token
     [HttpPost("refresh-token")]
     public async Task<ActionResult<JwtResponseDto>> RefreshToken(
-        [FromBody] RefreshTokenRequestDto dto)
+        [FromBody] RegisterRequestDto.RefreshTokenRequestDto dto)
     {
         if (!ModelState.IsValid)
             return BadRequest(ModelState);

@@ -3,7 +3,6 @@ namespace App.Domain.DTOs;
 public class AuditLogDto
 {
     public Guid Id { get; set; }
-    public Guid TenantId { get; set; }
     public Guid? UserId { get; set; }
     public string? UserName { get; set; }
     public string EntityName { get; set; } = default!;
