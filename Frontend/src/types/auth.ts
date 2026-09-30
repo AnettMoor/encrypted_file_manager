@@ -2,16 +2,14 @@
 
 /** Request body for POST /api/v1/auth/login */
 export interface LoginInfo {
-  email: string
+  username: string
   password: string
 }
 
 /** Request body for POST /api/v1/auth/register */
 export interface RegisterInfo {
-  email: string
+  username: string
   password: string
-  firstName: string
-  lastName: string
 }
 
 /** Request body for POST /api/v1/auth/refresh-token */
@@ -28,9 +26,7 @@ export interface JWTResponse {
 /** Decoded JWT payload claims */
 export interface JwtClaims {
   sub: string           // User ID
-  email: string         // User email
-  given_name?: string   // First name
-  family_name?: string  // Last name
+  username: string         // User  username
   exp: number           // Expiry unix timestamp
   iat: number           // Issued at unix timestamp
   iss: string           // Issuer

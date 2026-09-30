@@ -6,9 +6,7 @@ import { authApi } from './../api/auth'
 import { useAuth } from './../context/authContext'
 
 function SignUp() {
-  const [firstName, setFirstName] = useState('')
-  const [lastName, setLastName] = useState('')
-  const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -28,7 +26,7 @@ function SignUp() {
 
     setLoading(true)
     try {
-      const result = await authApi.register(email, password, firstName, lastName)
+      const result = await authApi.register(username, password)
       // Refresh token is set as HttpOnly cookie by the server automatically
       // Store JWT access token in auth context (in-memory only — never persisted)
       setAccessToken(result.jwt)
@@ -55,25 +53,12 @@ function SignUp() {
 
       <div className="login-container">
         <form className="login-form" onSubmit={handleSubmit}>
+        
           <input
-            type="text"
-            placeholder="First Name"
-            value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
-            required
-          />
-          <input
-            type="text"
-            placeholder="Last Name"
-            value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
-            required
-          />
-          <input
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            type="username"
+            placeholder="Username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
             required
           />
           <input
