@@ -9,7 +9,7 @@ import { useAuth } from './../context/authContext'
 // Keeps client-side feedback in sync with server-side rules so users see errors instantly.
 function validatePassword(pw: string): string[] {
   const errors: string[] = []
-  if (pw.length < 12)              errors.push('At least 12 characters required.')
+  if (pw.length < 8)              errors.push('At least 12 characters required.')
   if (!/[A-Z]/.test(pw))           errors.push('At least one uppercase letter required.')
   if (!/[a-z]/.test(pw))           errors.push('At least one lowercase letter required.')
   if (!/[0-9]/.test(pw))           errors.push('At least one digit required.')
