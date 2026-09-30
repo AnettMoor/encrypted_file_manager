@@ -6,7 +6,7 @@ import { authApi } from './../api/auth'
 import { useAuth } from './../context/authContext'
 
 function Login() {
-  const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -19,7 +19,7 @@ function Login() {
     setError(null)
     setLoading(true)
     try {
-      const result = await authApi.login(email, password)
+      const result = await authApi.login(username, password)
       // Refresh token is set as HttpOnly cookie by the server automatically
       // Store JWT access token in auth context (in-memory only — never persisted)
       setAccessToken(result.jwt)
@@ -46,7 +46,7 @@ function Login() {
 
       <div className="login-container">
         <form className="login-form" onSubmit={handleSubmit}>
-          <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)}/>
+          <input type="username" onChange={(e) => setUsername(e.target.value)}/>
           <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)}/>
           {error && <p style={{ color: 'red', margin: 0 }}>{error}</p>}
           <button type="submit" disabled={loading}>{loading ? 'Logging in…' : 'Log In'}</button>
