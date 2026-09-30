@@ -106,8 +106,9 @@ builder.Services
         };
     });
 
-// ── Rate limiting (A07: Authentication Failures) ──────────────────────────────
+// Rate limiting (A07: Authentication Failures) 
 // Limit login attempts to 10 per minute per IP to mitigate brute-force attacks.
+// A global ApiPolicy of 200 req/min per IP covers all other endpoints.
 builder.Services.AddRateLimiter(options =>
 {
     options.AddFixedWindowLimiter("LoginPolicy", limiterOptions =>
@@ -126,6 +127,19 @@ builder.Services.AddRateLimiter(options =>
         limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
         limiterOptions.QueueLimit = 0;
     });
+
+    // Apply ApiPolicy globally so every endpoint is covered by default.
+    // Endpoints that need stricter limits (e.g. login) override this with [EnableRateLimiting].
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 200,
+                Window = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            }));
 
     // Return 429 Too Many Requests with a generic message (A02: Security Misconfiguration)
     options.OnRejected = async (context, cancellationToken) =>
