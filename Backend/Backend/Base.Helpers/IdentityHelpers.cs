@@ -7,10 +7,9 @@ namespace Base.Helpers;
 
 public static class IdentityHelpers
 {
-    /// <summary>
-    /// Returns the current user's ID (parsed as Guid) from their claims, or null if not found.
-    /// Usage: User.GetUserId()
-    /// </summary>
+    // Returns the current user's ID (parsed as Guid) from their claims, or null if not found.
+    // Usage: User.GetUserId()
+
     public static Guid? GetUserId(this ClaimsPrincipal user)
     {
         var value = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -37,10 +36,10 @@ public static class IdentityHelpers
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    /// <summary>
-    /// Validate JWT token signature and issuer/audience.
-    /// Ignores expiration — used during token refresh where the JWT is allowed to be expired.
-    /// </summary>
+
+    // Validate JWT token signature and issuer/audience.
+    // Ignores expiration — used during token refresh where the JWT is allowed to be expired.
+
     public static bool ValidateJWT(
         string jwt,
         string key,

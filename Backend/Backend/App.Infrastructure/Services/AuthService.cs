@@ -92,7 +92,7 @@ public class AuthService : IAuthService
         return JwtAuthResult.Success(jwt, refreshToken.RefreshToken);
     }
 
-    /// <inheritdoc />
+
     public async Task<JwtAuthResult> LoginAsync(string email, string password, int expiresInSeconds)
     {
         var appUser = await _userManager.FindByEmailAsync(email);
