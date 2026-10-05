@@ -36,16 +36,16 @@ services:
       JWT__Audience:  ${JWT_AUDIENCE}
       Encryption__Key: ${ENCRYPTION_KEY}
       FileStorage__BasePath: ${FILE_STORAGE_BASE_PATH:-/app/uploads}
-      # Allow the Nginx frontend origin (browser hits http://localhost)
-      Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:-http://localhost}
-      Cors__AllowedOrigins__1: ${CORS_ORIGIN_1:-http://localhost:80}
+      # Allow the Nginx frontend origin (browser hits https://localhost)
+      Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:-https://localhost}
+      Cors__AllowedOrigins__1: ${CORS_ORIGIN_1:-https://localhost:443}
     volumes:
       - uploads:/app/uploads
     # Not exposed to host directly — Nginx proxies /api/* to this service
     expose:
       - "8080"
 
-  # ── React / Vite Frontend (served by Nginx) ─────────────────────────────────
+  # ── React / Vite Frontend (served by Nginx over TLS) ────────────────────────
   frontend:
     build:
       context: ./Frontend
@@ -59,6 +59,11 @@ services:
       - api
     ports:
       - "80:80"
+      - "443:443"
+    volumes:
+      # Mount the TLS certificate and key into Nginx
+      - ./nginx/certs/localhost.crt:/etc/nginx/certs/localhost.crt:ro
+      - ./nginx/certs/localhost.key:/etc/nginx/certs/localhost.key:ro
 
 volumes:
   postgres_data:

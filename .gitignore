@@ -3,6 +3,11 @@
 ##
 ## Get latest from https://github.com/github/gitignore/blob/main/VisualStudio.gitignore
 
+# TLS certificates (generated locally — never commit private keys)
+nginx/certs/*.crt
+nginx/certs/*.key
+nginx/certs/*.pem
+
 # User-specific files
 *.rsuser
 *.suo
