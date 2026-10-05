@@ -1,9 +1,11 @@
+using App.Application.Interfaces;
 using App.Domain.Contracts;
 using App.Domain.DTOs;
 using Base.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using WebApp.Middleware;
 
 namespace WebApp.ApiControllers;
 
@@ -14,6 +16,7 @@ public class AuthController : ControllerBase
     private readonly IAuthService _authService;
     private readonly ILogger<AuthController> _logger;
     private readonly IConfiguration _configuration;
+    private readonly ISecurityEventLogger _securityLogger;
 
     // JWT access token lifetime in seconds (default: 10 minutes)
     private const int JwtExpiresInSeconds = 600;
@@ -21,11 +24,13 @@ public class AuthController : ControllerBase
     public AuthController(
         IAuthService authService,
         ILogger<AuthController> logger,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        ISecurityEventLogger securityLogger)
     {
         _authService = authService;
         _logger = logger;
         _configuration = configuration;
+        _securityLogger = securityLogger;
     }
 
     // POST: api/v1/auth/register
@@ -52,8 +57,6 @@ public class AuthController : ControllerBase
         }
 
         SetRefreshTokenCookie(result.RefreshToken!);
-
-        _logger.LogInformation("New user registered successfully");
 
         return Ok(new JwtResponseDto { Jwt = result.Jwt! });
     }
@@ -82,8 +85,6 @@ public class AuthController : ControllerBase
 
         SetRefreshTokenCookie(result.RefreshToken!);
 
-        _logger.LogInformation("User logged in successfully");
-
         return Ok(new JwtResponseDto { Jwt = result.Jwt! });
     }
 
@@ -99,7 +100,18 @@ public class AuthController : ControllerBase
         var refreshToken = Request.Cookies["RefreshToken"] ?? dto.RefreshToken;
 
         if (string.IsNullOrWhiteSpace(refreshToken))
+        {
+            // Log the missing-cookie case here because AuthService is not called.
+            _securityLogger.LogAuthEvent(
+                "TokenRefreshFailure",
+                userId: null,
+                correlationId: HttpContext.GetCorrelationId(),
+                sourceIp: HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                outcome: "Failure",
+                detail: "MissingRefreshTokenCookie");
+
             return Unauthorized(new { message = "Refresh token is required." });
+        }
 
         var result = await _authService.RefreshTokenAsync(
             dto.Jwt,
@@ -137,8 +149,6 @@ public class AuthController : ControllerBase
             SameSite = SameSiteMode.Strict
         });
 
-        _logger.LogInformation("User {UserId} logged out", userId);
-
         return NoContent();
     }
 
@@ -158,10 +168,8 @@ public class AuthController : ControllerBase
     }
 }
 
-/// <summary>
-/// Response DTO containing only the JWT access token.
+// Response DTO containing only the JWT access token.
 /// The refresh token is delivered via HttpOnly cookie, not in the response body.
-/// </summary>
 public class JwtResponseDto
 {
     public string Jwt { get; set; } = default!;

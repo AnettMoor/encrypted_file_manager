@@ -4,6 +4,7 @@ using App.Domain.Entities;
 using Base.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using WebApp.Middleware;
 
 namespace WebApp.ApiControllers;
 
@@ -15,18 +16,27 @@ public class FilesController : ControllerBase
     private readonly IFileService _fileService;
     private readonly IEncryptionService _encryptionService;
     private readonly ILogger<FilesController> _logger;
+    private readonly ISecurityEventLogger _securityLogger;
 
     public FilesController(
         ILogger<FilesController> logger,
         IFileService fileService,
-        IEncryptionService encryptionService)
+        IEncryptionService encryptionService,
+        ISecurityEventLogger securityLogger)
     {
         _logger = logger;
         _fileService = fileService;
         _encryptionService = encryptionService;
+        _securityLogger = securityLogger;
     }
 
     private Guid? GetCurrentUserId() => User.GetUserId();
+
+    private string SourceIp =>
+        HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    private string? CorrelationId =>
+        HttpContext.GetCorrelationId();
 
     private FileResponseDto ToDto(FileEntity file)
     {
@@ -87,16 +97,21 @@ public class FilesController : ControllerBase
         var file = await _fileService.GetByIdAsync(id, userId.Value);
 
         if (file == null)
+        {
+            _securityLogger.LogFileOperation(
+                "FileAccessDenied",
+                fileId: id,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Denied");
+
             return NotFound();
+        }
 
         return Ok(ToDto(file));
     }
 
-    // GET: api/v1/Files/{id}/download
-    /// <summary>
-    /// Downloads and decrypts a file owned by the authenticated user.
-    /// The decrypted bytes are streamed back with the original filename and content type.
-    /// </summary>
     [HttpGet("{id:guid}/download")]
     public async Task<IActionResult> Download(Guid id)
     {
@@ -108,16 +123,31 @@ public class FilesController : ControllerBase
         var result = await _fileService.DownloadAsync(id, userId.Value);
 
         if (result == null)
+        {
+            _securityLogger.LogFileOperation(
+                "FileAccessDenied",
+                fileId: id,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Denied");
+
             return NotFound();
+        }
 
         var (decryptedBytes, contentType, fileName) = result.Value;
 
-        // Sanitise the filename for the Content-Disposition header
+        // Sanitise the filename for the Content-Disposition header only — never log it.
         var safeFileName = Path.GetFileName(fileName);
 
-        _logger.LogInformation(
-            "User {UserId} downloaded file {FileId} ({FileName})",
-            userId, id, safeFileName);
+        _securityLogger.LogFileOperation(
+            "FileDownloaded",
+            fileId: id,
+            userId: userId.Value,
+            correlationId: CorrelationId,
+            sourceIp: SourceIp,
+            outcome: "Success",
+            fileSizeBytes: decryptedBytes.LongLength);
 
         return File(decryptedBytes, contentType, safeFileName);
     }
@@ -167,6 +197,16 @@ public class FilesController : ControllerBase
             storageKey,
             createdBy);
 
+        // Log file ID and size only — never log filename or content.
+        _securityLogger.LogFileOperation(
+            "FileUploaded",
+            fileId: result.Id,
+            userId: userId.Value,
+            correlationId: CorrelationId,
+            sourceIp: SourceIp,
+            outcome: "Success",
+            fileSizeBytes: file.Length);
+
         return CreatedAtAction(
             nameof(Get),
             new { id = result.Id },
@@ -203,10 +243,28 @@ public class FilesController : ControllerBase
                 file.ContentType,
                 userId.Value.ToString());
 
+            // Log file ID and new size only — never log filename or content.
+            _securityLogger.LogFileOperation(
+                "FileUpdated",
+                fileId: id,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Success",
+                fileSizeBytes: file.Length);
+
             return Ok(ToDto(result));
         }
         catch (InvalidOperationException)
         {
+            _securityLogger.LogFileOperation(
+                "FileAccessDenied",
+                fileId: id,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Denied");
+
             return NotFound();
         }
     }
@@ -227,10 +285,26 @@ public class FilesController : ControllerBase
                 userId.Value,
                 userId.Value.ToString());
 
+            _securityLogger.LogFileOperation(
+                "FileDeleted",
+                fileId: id,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Success");
+
             return NoContent();
         }
         catch (InvalidOperationException)
         {
+            _securityLogger.LogFileOperation(
+                "FileAccessDenied",
+                fileId: id,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Denied");
+
             return NotFound();
         }
     }
@@ -251,10 +325,26 @@ public class FilesController : ControllerBase
                 userId.Value,
                 userId.Value.ToString());
 
+            _securityLogger.LogFileOperation(
+                "FileRestored",
+                fileId: id,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Success");
+
             return NoContent();
         }
         catch (InvalidOperationException)
         {
+            _securityLogger.LogFileOperation(
+                "FileAccessDenied",
+                fileId: id,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Denied");
+
             return NotFound();
         }
     }

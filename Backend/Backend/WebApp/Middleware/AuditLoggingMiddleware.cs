@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using App.Application.DTOs;
 using App.Application.Interfaces;
+using App.Application;
 
 namespace WebApp.Middleware;
 
@@ -39,7 +40,8 @@ public class AuditLoggingMiddleware
 
     public async Task InvokeAsync(
         HttpContext context,
-        IAuditService auditService)
+        IAuditService auditService,
+        ISecurityEventLogger securityLogger)
     {
         // Skip if path is excluded
         var path = context.Request.Path.Value?.ToLowerInvariant() ?? "";
@@ -72,8 +74,34 @@ public class AuditLoggingMiddleware
             memStream.Position = 0;
             await memStream.CopyToAsync(originalBody);
 
+            var statusCode = context.Response.StatusCode;
+
+            // Emit structured access-control failure log for 401/403 responses.
+            if (statusCode is 401 or 403)
+            {
+                Guid? userId = null;
+                if (context.User.Identity?.IsAuthenticated == true)
+                {
+                    var claim = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+                    if (!string.IsNullOrEmpty(claim) && Guid.TryParse(claim, out var parsed))
+                        userId = parsed;
+                }
+
+                var correlationId = context.Items.TryGetValue(CorrelationIdMiddleware.CorrelationIdKey, out var corrObj)
+                    ? corrObj as string
+                    : context.Request.Headers[HttpHeaders.CorrelationId].FirstOrDefault();
+
+                securityLogger.LogAccessControlFailure(
+                    resource: context.Request.Path.Value ?? "unknown",
+                    userId: userId,
+                    correlationId: correlationId,
+                    sourceIp: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    statusCode: statusCode,
+                    reason: statusCode == 401 ? "Unauthenticated" : "Forbidden");
+            }
+
             // Log if it's a write operation and successful
-            if (WriteMethods.Contains(context.Request.Method) && context.Response.StatusCode >= 200 && context.Response.StatusCode < 300)
+            if (WriteMethods.Contains(context.Request.Method) && statusCode >= 200 && statusCode < 300)
             {
                 await LogAuditAsync(
                     context,

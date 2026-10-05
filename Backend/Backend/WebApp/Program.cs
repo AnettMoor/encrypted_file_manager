@@ -258,6 +258,9 @@ builder.Services.AddScoped<Base.Infrastructure.Contracts.IBaseMapper<App.Domain.
 // Register audit service
 builder.Services.AddScoped<App.Application.Interfaces.IAuditService, App.Infrastructure.Services.AuditService>();
 
+// Register structured security event logger
+builder.Services.AddScoped<App.Application.Interfaces.ISecurityEventLogger, SecurityEventLogger>();
+
 // Register encryption service with key from configuration
 var encryptionKey = builder.Configuration.GetValue<string>("Encryption:Key")
     ?? throw new InvalidOperationException("Encryption:Key not found in configuration.");
@@ -281,6 +284,9 @@ builder.Services.AddScoped<App.Application.Interfaces.IFileStorageService, Local
 var app = builder.Build();
 // ============================================== PIPELINE ===============================
 SetupAppData(app, app.Environment, app.Configuration);
+
+// ── Correlation ID — must be first so all subsequent middleware can read it ──
+app.UseCorrelationId();
 
 // ── Global exception handler (A10: Mishandling of Exceptional Conditions) ────
 // Returns a generic error message to the client; full details are logged server-side.
