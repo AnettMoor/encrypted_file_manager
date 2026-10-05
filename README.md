@@ -143,17 +143,38 @@ and decryption happen entirely inside the .NET application process (the
    ENCRYPTION_KEY=<a_random_32_byte_key>
    ```
 
-2. Start all services (API + PostgreSQL):
+2. Generate a self-signed TLS certificate for `localhost` (one-time setup):
+
+   ```bash
+   openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+     -keyout nginx/certs/localhost.key \
+     -out nginx/certs/localhost.crt \
+     -subj "/CN=localhost" \
+     -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+   ```
+
+   The certificate files are git-ignored and must be generated on every fresh
+   clone. To avoid the browser's "Not Secure" warning you can instead use
+   [mkcert](https://github.com/FiloSottile/mkcert):
+
+   ```bash
+   mkcert -install
+   mkcert -key-file nginx/certs/localhost.key -cert-file nginx/certs/localhost.crt localhost 127.0.0.1
+   ```
+
+3. Start all services:
 
    ```bash
    docker compose up --build
    ```
 
-3. The services will be available at:
-  - API: `http://localhost:5001`
-  - PostgreSQL: `localhost:5432` (for inspection with a DB client)
+4. The services will be available at:
+   - Frontend: `https://localhost` (Nginx terminates TLS; HTTP on port 80
+     redirects automatically to HTTPS)
+   - API (via Nginx proxy): `https://localhost/api/`
+   - PostgreSQL: `localhost:5432` (for inspection with a DB client)
 
-4. Stop and remove containers:
+5. Stop and remove containers:
 
    ```bash
    docker compose down
