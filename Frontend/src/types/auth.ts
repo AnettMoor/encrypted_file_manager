@@ -25,8 +25,8 @@ export interface JWTResponse {
 
 /** Decoded JWT payload claims */
 export interface JwtClaims {
-  sub: string           // User ID
-  username: string         // User  username
+  sub: string           // User ID (ClaimTypes.NameIdentifier → "sub")
+  unique_name: string   // Username (ClaimTypes.Name → "unique_name" via DefaultOutboundClaimTypeMap)
   exp: number           // Expiry unix timestamp
   iat: number           // Issued at unix timestamp
   iss: string           // Issuer
