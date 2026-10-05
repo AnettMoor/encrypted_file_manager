@@ -1,9 +1,7 @@
-namespace App.Domain.DTOs;
+namespace App.Application.DTOs;
 
-/// <summary>
-/// Response DTO for file metadata returned to the client.
-/// Never exposes encrypted bytes or internal storage keys.
-/// </summary>
+// Response DTO for file metadata returned to the client.
+// Never exposes encrypted bytes or internal storage keys.
 public class FileResponseDto
 {
     public Guid Id { get; set; }

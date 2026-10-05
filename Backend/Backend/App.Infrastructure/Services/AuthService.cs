@@ -1,12 +1,11 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using App.Application;
+using App.Application.DTOs;
 using App.Application.Interfaces;
 using App.Domain.Contracts;
-using App.Domain.DTOs;
 using App.Domain.Entities;
 using App.Domain.Identity;
-using App.Infrastructure;
 using Base.Helpers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
@@ -14,16 +13,16 @@ using Microsoft.Extensions.Logging;
 
 namespace App.Infrastructure.Services;
 
-// Infrastructure implementation of <see cref="IAuthService"/>.
+// Infrastructure implementation of <see cref="App.Application.Interfaces.IAuthService"/>.
 // Lives in Infrastructure because it depends on ASP.NET Identity (UserManager, SignInManager)
 // and IConfiguration for JWT settings.
-public class AuthService : IAuthService
+public class AuthService : App.Application.Interfaces.IAuthService
 {
     private readonly UserManager<AppUser> _userManager;
     private readonly SignInManager<AppUser> _signInManager;
     private readonly IConfiguration _configuration;
     private readonly IRefreshTokenRepository _refreshTokenRepo;
-    private readonly AppDbContext _dbContext;
+    private readonly ILoginAttemptRepository _loginAttemptRepo;
     private readonly ILogger<AuthService> _logger;
     private readonly ISecurityEventLogger _securityLogger;
     private readonly IRequestContextProvider _requestContext;
@@ -33,7 +32,7 @@ public class AuthService : IAuthService
         SignInManager<AppUser> signInManager,
         IConfiguration configuration,
         IRefreshTokenRepository refreshTokenRepo,
-        AppDbContext dbContext,
+        ILoginAttemptRepository loginAttemptRepo,
         ILogger<AuthService> logger,
         ISecurityEventLogger securityLogger,
         IRequestContextProvider requestContext)
@@ -42,7 +41,7 @@ public class AuthService : IAuthService
         _signInManager = signInManager;
         _configuration = configuration;
         _refreshTokenRepo = refreshTokenRepo;
-        _dbContext = dbContext;
+        _loginAttemptRepo = loginAttemptRepo;
         _logger = logger;
         _securityLogger = securityLogger;
         _requestContext = requestContext;
@@ -443,8 +442,8 @@ public class AuthService : IAuthService
                 ErrorMessage = success ? null : errorMessage
             };
 
-            _dbContext.LoginAttempts.Add(attempt);
-            await _dbContext.SaveChangesAsync();
+            _loginAttemptRepo.Add(attempt);
+            await _loginAttemptRepo.SaveChangesAsync();
         }
         catch (Exception ex)
         {

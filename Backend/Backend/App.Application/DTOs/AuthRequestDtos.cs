@@ -1,8 +1,6 @@
 using System.ComponentModel.DataAnnotations;
-using App.Domain.Identity;
 
-namespace App.Domain.DTOs;
-
+namespace App.Application.DTOs;
 
 // Request DTO for user registration with validation attributes.
 public class RegisterRequestDto

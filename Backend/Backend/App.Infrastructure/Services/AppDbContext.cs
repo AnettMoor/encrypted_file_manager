@@ -122,7 +122,7 @@ public class AppDbContext : IdentityDbContext<
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
-        // Configure FileEntity → AppUser relationship
+        // Configure FileEntity → AppUser relationship and required fields
         builder.Entity<FileEntity>(b =>
         {
             b.HasOne(f => f.User)
@@ -130,6 +130,17 @@ public class AppDbContext : IdentityDbContext<
                 .HasForeignKey(f => f.AppUserId)
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
+
+            // Required fields enforced via Fluent API (not data annotations) to keep the
+            // domain entity free of infrastructure/framework concerns.
+            b.Property(f => f.EncryptedFileName).IsRequired();
+            b.Property(f => f.FileNameNonce).IsRequired();
+            b.Property(f => f.FileNameTag).IsRequired();
+            b.Property(f => f.FileSize).IsRequired();
+            b.Property(f => f.ContentType).IsRequired();
+            b.Property(f => f.StorageKey).IsRequired();
+            b.Property(f => f.ContentNonce).IsRequired();
+            b.Property(f => f.ContentTag).IsRequired();
         });
 
         // ── Always Encrypted: client-side column encryption: auditlog, loginattempt, appuser

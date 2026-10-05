@@ -1,22 +1,22 @@
-using App.Domain.Entities;
+using App.Application.DTOs;
 
 namespace App.Application.Interfaces;
 
 public interface IFileService
 {
-    Task<FileEntity?> GetByIdAsync(Guid id, Guid appUserId);
+    Task<FileResponseDto?> GetByIdAsync(Guid id, Guid appUserId);
 
-    Task<IEnumerable<FileEntity>> SearchByNameAsync(
+    Task<IEnumerable<FileResponseDto>> SearchByNameAsync(
         string searchTerm,
         Guid appUserId);
 
-    Task<IEnumerable<FileEntity>> GetAllAsync(
+    Task<IEnumerable<FileResponseDto>> GetAllAsync(
         Guid appUserId);
 
-    Task<IEnumerable<FileEntity>> GetAllDeletedAsync(
+    Task<IEnumerable<FileResponseDto>> GetAllDeletedAsync(
         Guid appUserId);
 
-    Task<FileEntity> CreateAsync(
+    Task<FileResponseDto> CreateAsync(
         Guid appUserId,
         string fileName,
         byte[] fileContent,
@@ -24,7 +24,7 @@ public interface IFileService
         string storageKey,
         string createdBy);
 
-    Task<FileEntity> UpdateAsync(
+    Task<FileResponseDto> UpdateAsync(
         Guid id,
         Guid appUserId,
         string newFileName,

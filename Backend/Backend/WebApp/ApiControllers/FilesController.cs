@@ -1,6 +1,5 @@
+using App.Application.DTOs;
 using App.Application.Interfaces;
-using App.Domain.DTOs;
-using App.Domain.Entities;
 using Base.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -14,19 +13,16 @@ namespace WebApp.ApiControllers;
 public class FilesController : ControllerBase
 {
     private readonly IFileService _fileService;
-    private readonly IEncryptionService _encryptionService;
     private readonly ILogger<FilesController> _logger;
     private readonly ISecurityEventLogger _securityLogger;
 
     public FilesController(
         ILogger<FilesController> logger,
         IFileService fileService,
-        IEncryptionService encryptionService,
         ISecurityEventLogger securityLogger)
     {
         _logger = logger;
         _fileService = fileService;
-        _encryptionService = encryptionService;
         _securityLogger = securityLogger;
     }
 
@@ -37,26 +33,6 @@ public class FilesController : ControllerBase
 
     private string? CorrelationId =>
         HttpContext.GetCorrelationId();
-
-    private FileResponseDto ToDto(FileEntity file)
-    {
-        var fileName = _encryptionService.Decrypt(
-            file.EncryptedFileName,
-            file.FileNameNonce,
-            file.FileNameTag);
-
-        return new FileResponseDto
-        {
-            Id = file.Id,
-            FileName = fileName,
-            FileSize = file.FileSize,
-            ContentType = file.ContentType,
-            CreatedAt = file.CreatedAt,
-            CreatedBy = file.CreatedBy,
-            UpdatedAt = file.UpdatedAt,
-            IsDeleted = file.IsDeleted
-        };
-    }
 
     // GET: api/v1/Files
     // GET: api/v1/Files?search=example
@@ -69,7 +45,7 @@ public class FilesController : ControllerBase
         if (userId == null)
             return Unauthorized();
 
-        IEnumerable<FileEntity> files;
+        IEnumerable<FileResponseDto> files;
 
         if (string.IsNullOrWhiteSpace(search))
         {
@@ -82,7 +58,7 @@ public class FilesController : ControllerBase
                 userId.Value);
         }
 
-        return Ok(files.Select(ToDto));
+        return Ok(files);
     }
 
     // GET: api/v1/Files/{id}
@@ -109,7 +85,7 @@ public class FilesController : ControllerBase
             return NotFound();
         }
 
-        return Ok(ToDto(file));
+        return Ok(file);
     }
 
     [HttpGet("{id:guid}/download")]
@@ -163,7 +139,7 @@ public class FilesController : ControllerBase
 
         var files = await _fileService.GetAllDeletedAsync(userId.Value);
 
-        return Ok(files.Select(ToDto));
+        return Ok(files);
     }
 
     // POST: api/v1/Files
@@ -210,7 +186,7 @@ public class FilesController : ControllerBase
         return CreatedAtAction(
             nameof(Get),
             new { id = result.Id },
-            ToDto(result));
+            result);
     }
 
     // PUT: api/v1/Files/{id}
@@ -253,7 +229,7 @@ public class FilesController : ControllerBase
                 outcome: "Success",
                 fileSizeBytes: file.Length);
 
-            return Ok(ToDto(result));
+            return Ok(result);
         }
         catch (InvalidOperationException)
         {

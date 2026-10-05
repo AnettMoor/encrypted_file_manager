@@ -243,11 +243,12 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<App.Application.Interfaces.ICurrentUserProvider, WebApp.Providers.HttpContextCurrentUserProvider>();
 builder.Services.AddScoped<App.Application.Interfaces.IRequestContextProvider, WebApp.Providers.HttpContextRequestContextProvider>();
 builder.Services.AddScoped<App.Domain.Contracts.IRefreshTokenRepository, App.Infrastructure.Repositories.RefreshTokenRepository>();
+builder.Services.AddScoped<App.Domain.Contracts.ILoginAttemptRepository, App.Infrastructure.Repositories.LoginAttemptRepository>();
 
 // Register application services
 builder.Services.AddScoped<App.Application.Interfaces.IFileService, App.Application.Services.FileService>();
 builder.Services.AddScoped<App.Application.Interfaces.ITenantService, App.Application.Services.TenantService>();
-builder.Services.AddScoped<App.Domain.Contracts.IAuthService, App.Infrastructure.Services.AuthService>();
+builder.Services.AddScoped<App.Application.Interfaces.IAuthService, App.Infrastructure.Services.AuthService>();
 
 // Register infrastructure repositories
 builder.Services.AddScoped<App.Domain.Contracts.IFileRepository, App.Infrastructure.Repositories.FileRepository>();

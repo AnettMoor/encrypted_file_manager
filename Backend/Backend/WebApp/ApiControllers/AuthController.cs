@@ -1,6 +1,5 @@
+using App.Application.DTOs;
 using App.Application.Interfaces;
-using App.Domain.Contracts;
-using App.Domain.DTOs;
 using Base.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

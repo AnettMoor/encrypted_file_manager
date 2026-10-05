@@ -1,8 +1,6 @@
-namespace App.Domain.DTOs;
+namespace App.Application.DTOs;
 
-/// <summary>
-/// Result of an authentication operation (Register, Login, RefreshToken).
-/// </summary>
+// Result of an authentication operation (Register, Login, RefreshToken).
 public class JwtAuthResult
 {
     public bool Succeeded { get; set; }
@@ -30,9 +28,7 @@ public class JwtAuthResult
         };
 }
 
-/// <summary>
-/// Result of a logout operation.
-/// </summary>
+// Result of a logout operation.
 public class LogoutResult
 {
     public bool Succeeded { get; set; }

@@ -1,3 +1,4 @@
+using App.Application.DTOs;
 using App.Application.Interfaces;
 using App.Domain.Contracts;
 using App.Domain.Entities;
@@ -20,18 +21,19 @@ public class FileService : IFileService
         _fileStorageService = fileStorageService;
     }
 
-    public async Task<FileEntity?> GetByIdAsync(Guid id, Guid appUserId)
+    public async Task<FileResponseDto?> GetByIdAsync(Guid id, Guid appUserId)
     {
-        return await _fileRepository.GetByIdForUserTrackingAsync(id, appUserId);
+        var file = await _fileRepository.GetByIdForUserTrackingAsync(id, appUserId);
+        return file == null ? null : MapToDto(file);
     }
 
-    public async Task<IEnumerable<FileEntity>> SearchByNameAsync(
+    public async Task<IEnumerable<FileResponseDto>> SearchByNameAsync(
         string searchTerm,
         Guid appUserId)
     {
         var files = await _fileRepository.GetAllAsync(appUserId);
 
-        var results = new List<FileEntity>();
+        var results = new List<FileResponseDto>();
 
         foreach (var file in files)
         {
@@ -44,25 +46,27 @@ public class FileService : IFileService
                     searchTerm,
                     StringComparison.OrdinalIgnoreCase))
             {
-                results.Add(file);
+                results.Add(MapToDto(file, fileName));
             }
         }
 
         return results;
     }
 
-    public async Task<IEnumerable<FileEntity>> GetAllAsync(Guid appUserId)
+    public async Task<IEnumerable<FileResponseDto>> GetAllAsync(Guid appUserId)
     {
-        return await _fileRepository.GetAllAsync(appUserId);
+        var files = await _fileRepository.GetAllAsync(appUserId);
+        return files.Select(MapToDto);
     }
 
-    public async Task<IEnumerable<FileEntity>> GetAllDeletedAsync(
+    public async Task<IEnumerable<FileResponseDto>> GetAllDeletedAsync(
         Guid appUserId)
     {
-        return await _fileRepository.GetAllDeletedAsync(appUserId);
+        var files = await _fileRepository.GetAllDeletedAsync(appUserId);
+        return files.Select(MapToDto);
     }
 
-    public async Task<FileEntity> CreateAsync(
+    public async Task<FileResponseDto> CreateAsync(
         Guid appUserId,
         string fileName,
         byte[] fileContent,
@@ -117,10 +121,10 @@ public class FileService : IFileService
 
         await _fileRepository.SaveChangesAsync();
 
-        return file;
+        return MapToDto(file, fileName);
     }
 
-    public async Task<FileEntity> UpdateAsync(
+    public async Task<FileResponseDto> UpdateAsync(
         Guid id,
         Guid appUserId,
         string newFileName,
@@ -179,7 +183,7 @@ public class FileService : IFileService
 
         await _fileRepository.SaveChangesAsync();
 
-        return file;
+        return MapToDto(file, newFileName);
     }
 
     public async Task DeleteAsync(
@@ -260,5 +264,41 @@ public class FileService : IFileService
             file.FileNameTag);
 
         return (decryptedBytes, file.ContentType, fileName);
+    }
+
+    // ──────────────────────────────────────────────
+    // Private helpers
+    // ──────────────────────────────────────────────
+
+    /// <summary>
+    /// Maps a FileEntity to a FileResponseDto, decrypting the filename.
+    /// </summary>
+    private FileResponseDto MapToDto(FileEntity file)
+    {
+        var fileName = _encryptionService.Decrypt(
+            file.EncryptedFileName,
+            file.FileNameNonce,
+            file.FileNameTag);
+
+        return MapToDto(file, fileName);
+    }
+
+    /// <summary>
+    /// Maps a FileEntity to a FileResponseDto using an already-decrypted filename.
+    /// Avoids redundant decryption when the filename is already known.
+    /// </summary>
+    private static FileResponseDto MapToDto(FileEntity file, string fileName)
+    {
+        return new FileResponseDto
+        {
+            Id = file.Id,
+            FileName = fileName,
+            FileSize = file.FileSize,
+            ContentType = file.ContentType,
+            CreatedAt = file.CreatedAt,
+            CreatedBy = file.CreatedBy,
+            UpdatedAt = file.UpdatedAt,
+            IsDeleted = file.IsDeleted
+        };
     }
 }
