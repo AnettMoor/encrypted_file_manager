@@ -17,8 +17,6 @@ public sealed class SecurityEventLogger : ISecurityEventLogger
     }
 
     // ── Authentication events ────────────────────────────────────────────────
-
-    /// <inheritdoc/>
     public void LogAuthEvent(
         string eventType,
         Guid? userId,
@@ -46,8 +44,6 @@ public sealed class SecurityEventLogger : ISecurityEventLogger
     }
 
     // ── Access-control failures ──────────────────────────────────────────────
-
-    /// <inheritdoc/>
     public void LogAccessControlFailure(
         string resource,
         Guid? userId,
@@ -69,8 +65,6 @@ public sealed class SecurityEventLogger : ISecurityEventLogger
     }
 
     // ── File operations ──────────────────────────────────────────────────────
-
-    /// <inheritdoc/>
     public void LogFileOperation(
         string operation,
         Guid fileId,
