@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { filesApi } from '../api/files'
 import type { FileResponseDto } from '../types/file'
 
+// Must match FilesController.MaxUploadBytes on the backend
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+
 function MainView() {
   const [files, setFiles] = useState<FileResponseDto[]>([])
   const [loading, setLoading] = useState(true)
@@ -53,6 +56,12 @@ function MainView() {
     e.preventDefault()
     const file = selectedFile
     if (!file) return
+
+    // Fail fast before sending; the server enforces the same limit
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setUploadError(`File must be at most ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`)
+      return
+    }
 
     setUploading(true)
     setUploadError(null)

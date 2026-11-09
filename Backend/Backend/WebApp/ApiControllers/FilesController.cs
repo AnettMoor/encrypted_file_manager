@@ -35,6 +35,14 @@ public class FilesController : ControllerBase
     private string? CorrelationId =>
         HttpContext.GetCorrelationId();
 
+    // Upload cap (A04: Insecure Design). Files are buffered in memory for encryption,
+    // so an explicit limit prevents memory exhaustion. Keep in sync with nginx
+    // client_max_body_size and MAX_UPLOAD_BYTES in the frontend.
+    private const long MaxUploadBytes = 25 * 1024 * 1024;
+
+    // Multipart overhead allowance on top of the file itself.
+    private const long MaxRequestBytes = MaxUploadBytes + 64 * 1024;
+
     // GET: api/v1/Files
     // GET: api/v1/Files?search=example
     [HttpGet]
@@ -45,6 +53,9 @@ public class FilesController : ControllerBase
 
         if (userId == null)
             return Unauthorized();
+
+        if (search != null && search.Length > FileNameValidator.MaxLength)
+            return BadRequest($"Search term must be at most {FileNameValidator.MaxLength} characters.");
 
         IEnumerable<FileResponseDto> files;
 
@@ -148,6 +159,8 @@ public class FilesController : ControllerBase
 
     // POST: api/v1/Files
     [HttpPost]
+    [RequestSizeLimit(MaxRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxRequestBytes)]
     public async Task<ActionResult<FileResponseDto>> Create(
         [FromForm] IFormFile file)
     {
@@ -158,6 +171,10 @@ public class FilesController : ControllerBase
 
         if (file == null || file.Length == 0)
             return BadRequest("File is required.");
+
+        if (file.Length > MaxUploadBytes)
+            return StatusCode(StatusCodes.Status413PayloadTooLarge,
+                new { message = $"File must be at most {MaxUploadBytes / (1024 * 1024)} MB." });
 
         var fileName = FileNameValidator.Validate(file.FileName, out var fileNameError);
         if (fileName == null)
@@ -199,6 +216,8 @@ public class FilesController : ControllerBase
 
     // PUT: api/v1/Files/{id}
     [HttpPut("{id:guid}")]
+    [RequestSizeLimit(MaxRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxRequestBytes)]
     public async Task<ActionResult<FileResponseDto>> Update(
         Guid id,
         IFormFile file)
@@ -210,6 +229,10 @@ public class FilesController : ControllerBase
 
         if (file == null || file.Length == 0)
             return BadRequest("File is required.");
+
+        if (file.Length > MaxUploadBytes)
+            return StatusCode(StatusCodes.Status413PayloadTooLarge,
+                new { message = $"File must be at most {MaxUploadBytes / (1024 * 1024)} MB." });
 
         var fileName = FileNameValidator.Validate(file.FileName, out var fileNameError);
         if (fileName == null)
