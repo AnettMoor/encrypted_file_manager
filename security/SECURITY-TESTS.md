@@ -1,0 +1,168 @@
+# Security tests
+
+These are the security tests for the project. They're shell scripts that send actual attack
+requests to the app running in Docker (https://localhost) and check what comes back.
+
+Scripts:
+
+- `attack-tests.sh`: SQL injection, XSS, path traversal, upload limits, JWT tampering,
+  brute force, error messages, headers and refresh tokens (36 checks)
+- `csrf-demo/csrf-check.sh`: CSRF (8 checks)
+- `access-control-demo/idor-check.sh`: accessing another user's files (13 checks)
+
+All 57 checks pass on the current version.
+
+To run them, start the app with `docker compose up --build` and then:
+
+```
+./security/attack-tests.sh
+./security/csrf-demo/csrf-check.sh
+./security/access-control-demo/idor-check.sh
+```
+
+`attack-tests.sh` takes a bit over a minute because one test has to wait for the refresh
+token grace period to run out (set `SKIP_SLOW=1` to skip it). Don't run it twice within a
+minute, since the rate limit test uses up the login attempts for your IP.
+
+
+## SQL injection
+
+| Test | Input | Result | Why it's safe |
+|------|-------|--------|---------------|
+| SQL-1 | Login with username `' OR '1'='1' --` | 401 | EF Core sends the username as a parameter, so it's just compared as text |
+| SQL-2 | Search for `' OR 1=1 --` | 200, no other users' files | Search happens in memory on the user's own decrypted filenames, the term never goes into SQL |
+| SQL-3 | Search for `'; DROP TABLE "Files"; --` | 200 | Same as above |
+| SQL-4 | List files after SQL-3 | 200 | Table is still there |
+
+
+## XSS and malicious uploads
+
+| Test | Input | Result | Why it's safe |
+|------|-------|--------|---------------|
+| XSS-1 | Upload a file named `<script>alert(1)</script>.html` | 400 | FileNameValidator rejects `<`, `>`, quotes etc. |
+| XSS-2 | Upload a file named `<img src=x onerror=alert(1)>.png` | 400 | Same |
+| XSS-3 | Upload an HTML file with a script inside | 201 | Accepted, but it's only stored as encrypted data |
+| XSS-4 | Download it and check Content-Type | application/octet-stream | The browser's original content type isn't used |
+| XSS-5 | Check Content-Disposition | attachment | File gets saved, not opened in the app's origin |
+| XSS-6 | Check X-Content-Type-Options | nosniff | Set in nginx |
+
+React escaping and the CSP also protect against XSS but aren't tested separately here
+(HDR-1 checks that the CSP header is there).
+
+
+## Path traversal and upload limits
+
+| Test | Input | Result | Why it's safe |
+|------|-------|--------|---------------|
+| FILE-1 | Filename `../../../etc/passwd` | 201, saved as `passwd` | Path.GetFileName drops the directories, and the file on disk is named by a random GUID anyway |
+| FILE-2 | Filename `..\..\windows\win.ini` | 400 | Backslash isn't allowed |
+| FILE-3 | 300 character filename | 400 | Max is 255 |
+| FILE-4 | Empty file | 400 | |
+| FILE-5 | File just over 25 MB | 413 | Limit is set in nginx, ASP.NET and the controller |
+| FILE-6 | 300 character search term | 400 | Max is 255 |
+
+
+## Authentication and JWT tampering
+
+| Test | Input | Result | Why it's safe |
+|------|-------|--------|---------------|
+| AUTH-1 | No token | 401 | |
+| AUTH-2 | Token is just `not.a.jwt` | 401 | |
+| AUTH-3 | Real JWT with the user ID and expiry changed, old signature kept | 401 | Signature check fails |
+| AUTH-4 | Unsigned token with `alg: none` | 401 | Only tokens signed with our key are accepted |
+| AUTH-5 | Register a username that already exists | 409 "Registration failed." | Doesn't say the user exists |
+| AUTH-6 | Register with the password `password` | 400 | Identity password policy |
+| AUTH-7 | Login with a nonexistent user vs. a wrong password | Both 401 "Invalid credentials." | Can't tell which usernames exist |
+
+
+## Brute force
+
+| Test | Input | Result | Why it's safe |
+|------|-------|--------|---------------|
+| BRUTE-1 | 5 wrong passwords, then the right one | 401 | Account is locked for 8-12 hours, and the response looks the same as a wrong password |
+| BRUTE-2 | More than 10 logins in a minute from one IP | 429 | Login rate limit |
+
+
+## Error messages and headers
+
+| Test | Input | Result | Notes |
+|------|-------|--------|-------|
+| ERR-1 | Broken JSON in the request | 400 | |
+| ERR-2 | Check that error for internal details | Nothing leaked | Used to show internal class names, fixed with AllowInputFormatterExceptionMessages = false |
+| ERR-3 | Request a file ID that doesn't exist | 404, no details | |
+| HDR-1 | Content-Security-Policy | has `script-src 'self'` | Set in nginx |
+| HDR-2 | X-Frame-Options | DENY | Clickjacking |
+| HDR-3 | X-Content-Type-Options | nosniff | |
+| HDR-4 | Open the site over http | 301 to https | |
+
+
+## Refresh token
+
+| Test | Input | Result | Why it's safe |
+|------|-------|--------|---------------|
+| SESS-1 | Check the refresh cookie flags | HttpOnly, Secure, SameSite=Strict | JavaScript can't read it |
+| SESS-2 | Refresh using the cookie | 200, new token | Refresh token changes every time it's used |
+| SESS-3 | Use the old refresh token again after the 1 minute grace period | 401 | Treated as a stolen token |
+| SESS-4 | Use the newest token after SESS-3 | 401 | When a stolen token is detected, all of the user's tokens are revoked |
+
+
+## CSRF (csrf-check.sh)
+
+| Request | Result | Notes |
+|---------|--------|-------|
+| DELETE a file with `Origin: https://evil.example` | 403 | Blocked by CsrfOriginMiddleware |
+| Restore a file with an HTML form from evil.example | 403 | |
+| Logout with a form from evil.example | 403 | |
+| Refresh token as text/plain from evil.example | 403 | text/plain skips the CORS preflight, so this one relies on the origin check |
+| Request from `http://localhost:8000` | 403 | Same site, different port. SameSite cookies don't stop this, the origin check does |
+| Request with `Origin: null` (sandboxed iframe) | 403 | |
+| DELETE from the real frontend origin but without a JWT | 401 | Origin is fine but there's still no login |
+| Logout from the real origin with only the cookie | 401 | The cookie by itself doesn't log you in |
+
+
+## Accessing other users' files (idor-check.sh)
+
+The script makes two users, Alice and Mallory. Alice uploads a file and Mallory tries to
+do things to it using its ID.
+
+| What Mallory tries | Result |
+|--------------------|--------|
+| Get the file's info | 404 |
+| Download it | 404 |
+| Overwrite it | 404 |
+| Delete it | 404 |
+| Find it in her own file list or search | Not there |
+| Find it in her trash after Alice deletes it | Not there |
+| Restore it | 404 |
+
+After that, Alice can still restore and download her file (204 / 200) and the contents
+are the same as what she uploaded. A request without a token gets 401.
+
+All file queries filter on the file ID and the user ID from the JWT, so Mallory's
+queries just don't find anything. It returns 404 instead of 403 so she can't tell whether
+the file exists.
+
+
+## Problems found while testing
+
+These came up while writing and running the tests and are fixed now:
+
+- SameSite=Strict wasn't enough for CSRF because a page on another port of localhost
+  still counts as the same site. Added the origin check middleware.
+- Downloads were sent with whatever content type the browser gave at upload. Now always
+  application/octet-stream as an attachment.
+- Filenames weren't validated at all. Added FileNameValidator.
+- No real upload size limit, and the whole file is kept in memory while encrypting.
+  Set 25 MB everywhere.
+- Restore loaded the file first and checked the owner afterwards, and the trash queries
+  used a property EF couldn't translate. Both filter by owner in the query now.
+- The audit log was saving JWTs because its exclude list had `/api/auth/login` but the
+  real path is `/api/v1/auth/login`.
+- Behind nginx every request looked like it came from nginx's IP, so the per-IP rate
+  limit was really one shared limit for everybody. Added forwarded headers support.
+- Silent refresh never worked: the JWT was longer than the 512 character limit in the
+  DTO, and the empty refreshToken the frontend sends was rejected as missing.
+- Refresh token rotation was never saved to the database because the DbContext uses
+  NoTracking by default. That also meant reusing a stolen token was never detected.
+  Fixed with AsTracking().
+- Broken JSON gave an error message containing internal class names.
