@@ -2,28 +2,27 @@ using App.Domain.Identity;
 
 namespace App.Domain.Contracts;
 
+// Refresh tokens are stored hashed. Methods take and return plaintext token values;
+// hashing happens inside the repository.
 public interface IRefreshTokenRepository
 {
     // Delete expired refresh tokens for the given user.
     // Handles InMemory provider gracefully (no-op when ExecuteDeleteAsync is not supported).
     Task<int> DeleteExpiredTokensAsync(Guid userId);
-    
-    // Add a new refresh token and persist it.
-    Task<AppRefreshToken> CreateAsync(AppRefreshToken token);
-    
-    // Load valid (non-expired) refresh tokens for a user that match the given token value
-    // (either as current or previous refresh token).
-    Task<IList<AppRefreshToken>> GetValidTokensForUserAsync(Guid userId, string refreshToken);
-    
-    // Load refresh tokens matching the given token value for a user (for logout).
-    Task<IList<AppRefreshToken>> GetTokensByValueAsync(Guid userId, string refreshToken);
 
-    // Remove a refresh token.
-    void Remove(AppRefreshToken token);
-    
-    // Persist all pending changes.
-    Task<int> SaveChangesAsync();
-    
-    // Delete all refresh tokens for the given user (e.g. on deactivation or company change).
-    Task DeleteAllForUserAsync(Guid userId);
+    // Create and persist a new refresh token. Returns the plaintext value for the cookie.
+    Task<string> IssueAsync(Guid userId);
+
+    // Load (tracked) the token row matching the given value, including consumed and expired rows.
+    Task<AppRefreshToken?> FindAsync(Guid userId, string refreshToken);
+
+    // Mark the token consumed and issue its replacement in one save. Returns the new plaintext
+    // value, or null if another request rotated the same token first.
+    Task<string?> RotateAsync(AppRefreshToken current);
+
+    // Delete the token matching the given value (logout). Returns the number of rows removed.
+    Task<int> RevokeAsync(Guid userId, string refreshToken);
+
+    // Delete all refresh tokens for the given user (token theft, password change).
+    Task<int> RevokeAllForUserAsync(Guid userId);
 }

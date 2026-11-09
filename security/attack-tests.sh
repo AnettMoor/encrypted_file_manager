@@ -4,9 +4,10 @@
 # access-control-demo/idor-check.sh.
 #
 # Usage: ./attack-tests.sh [base-url]          (default: https://localhost)
-#   SKIP_SLOW=1 ./attack-tests.sh              skip the 65 s refresh-token reuse test
 #
 # Run at most once per minute: the rate-limit test exhausts the login budget for your IP.
+# Registration is limited to 20 per 15 minutes per IP and one run registers 7 users,
+# so wait 15 minutes after two runs.
 # Requires: curl, python3
 
 BASE="${1:-https://localhost}"
@@ -131,6 +132,9 @@ check AUTH-5 "Registering an existing username is generic"    "409 Registration 
   "$(req "" POST /auth/register -H 'Content-Type: application/json' -d "$DUP") $(json_field message < "$TMP/body")"
 check AUTH-6 "Weak password rejected at registration"         "400 1" \
   "$(req "" POST /auth/register -H 'Content-Type: application/json' -d "$WEAK") $(grep -c -i 'password' "$TMP/body")"
+WEAK_EXISTING=$(creds "tester_$RUN" "password")
+check AUTH-8 "Weak password + existing username looks like a new one" "$(cat "$TMP/body")" \
+  "$(req "" POST /auth/register -H 'Content-Type: application/json' -d "$WEAK_EXISTING" > /dev/null; cat "$TMP/body")"
 UNKNOWN=$(login "nobody_$RUN" "Wrong!Pass#1"; echo " $(json_field message < "$TMP/body")")
 WRONGPW=$(login "tester_$RUN" "Wrong!Pass#1"; echo " $(json_field message < "$TMP/body")")
 check AUTH-7 "Unknown user and wrong password look identical" "$UNKNOWN" "$WRONGPW"
@@ -139,7 +143,7 @@ check AUTH-7 "Unknown user and wrong password look identical" "$UNKNOWN" "$WRONG
 echo; echo "Brute force:"
 register "victim_$RUN" > /dev/null
 for _ in 1 2 3 4; do login "victim_$RUN" "Wrong!Pass#1" > /dev/null; done
-check BRUTE-1 "Correct password refused after 5 failures (lockout)" 401 \
+check BRUTE-1 "Correct password refused after 5 failures (throttle)" 401 \
   "$(login "victim_$RUN" "Wrong!Pass#1" > /dev/null; login "victim_$RUN" "$PASSWORD")"
 got429=0
 for _ in $(seq 1 10); do [[ "$(login "nobody_$RUN" "Wrong!Pass#1")" == 429 ]] && got429=1; done
@@ -171,17 +175,11 @@ REFRESH_BODY=$(printf '{"jwt":"%s","refreshToken":""}' "$SJWT")
 check SESS-2 "Silent refresh with cookie succeeds (rotation)" 200 \
   "$(req "" POST /auth/refresh-token -b "$TMP/jar" -c "$TMP/jar" -H 'Content-Type: application/json' -d "$REFRESH_BODY")"
 NEW_JWT=$(json_field jwt < "$TMP/body")
-if [[ -z "$SKIP_SLOW" ]]; then
-  echo "        (waiting 65 s for the rotated token's grace period to expire…)"
-  sleep 65
-  check SESS-3 "Reusing the rotated (stolen) refresh token fails" 401 \
-    "$(req "" POST /auth/refresh-token -H "Cookie: RefreshToken=$OLD_RT" -H 'Content-Type: application/json' -d "$REFRESH_BODY")"
-  check SESS-4 "Reuse revoked the legitimate session too"       401 \
-    "$(req "" POST /auth/refresh-token -b "$TMP/jar" -H 'Content-Type: application/json' \
-        -d "$(printf '{"jwt":"%s"}' "$NEW_JWT")")"
-else
-  echo "        SKIP   SESS-3/4 refresh-token reuse detection (SKIP_SLOW set)"
-fi
+check SESS-3 "Reusing the rotated (stolen) refresh token fails" 401 \
+  "$(req "" POST /auth/refresh-token -H "Cookie: RefreshToken=$OLD_RT" -H 'Content-Type: application/json' -d "$REFRESH_BODY")"
+check SESS-4 "Reuse revoked the legitimate session too"       401 \
+  "$(req "" POST /auth/refresh-token -b "$TMP/jar" -H 'Content-Type: application/json' \
+      -d "$(printf '{"jwt":"%s"}' "$NEW_JWT")")"
 
 echo
 echo "Result: $pass passed, $fail failed"

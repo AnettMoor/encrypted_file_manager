@@ -95,8 +95,8 @@ and decryption happen entirely inside the .NET application process (the
 **Key hierarchy (mirrors Always Encrypted):**
 
 - **Column Master Key (CMK)** — a 32-byte AES-256 key stored *outside* the
-  database in `Encryption:ColumnMasterKey` (appsettings / environment
-  variable / key vault).  The database server never has access to it.
+  database in `Encryption:ColumnMasterKey` (the `COLUMN_MASTER_KEY` environment
+  variable or a key vault, never `appsettings.json`).  The database server never has access to it.
 - **Column Encryption Key (CEK)** — a fresh 12-byte random nonce is
   generated for every write, so the same plaintext always produces a
   different ciphertext (randomised / non-deterministic encryption).
@@ -126,7 +126,6 @@ single misconfiguration re-opens the attack:
 | **`SameSite=Strict` refresh cookie** | The `RefreshToken` cookie is `HttpOnly; Secure; SameSite=Strict`, so browsers do not send it on cross-site requests. |
 | **JSON-only token refresh** | `/auth/refresh-token` requires a JSON body containing the user's JWT. HTML forms cannot send `application/json`, a cross-origin `fetch` with JSON triggers a CORS preflight that fails for non-allowlisted origins, and the attacker does not know the JWT. |
 | **Strict CORS allowlist** | Only origins in `Cors:AllowedOrigins` may make credentialed cross-origin calls or read responses. |
-| **Antiforgery tokens** | The server-rendered ASP.NET Identity pages (Razor Pages) validate antiforgery tokens automatically. |
 
 **Implementation:**
 
@@ -199,6 +198,7 @@ unchanged.
    JWT_ISSUER=EncryptedFileManager
    JWT_AUDIENCE=EncryptedFileManagerUsers
    ENCRYPTION_KEY=<a_random_32_byte_key>
+   COLUMN_MASTER_KEY=<a_different_random_32_byte_key>
    ```
 
 2. Generate a self-signed TLS certificate for `localhost` (one-time setup):

@@ -6,11 +6,11 @@ requests to the app running in Docker (https://localhost) and check what comes b
 Scripts:
 
 - `attack-tests.sh`: SQL injection, XSS, path traversal, upload limits, JWT tampering,
-  brute force, error messages, headers and refresh tokens (36 checks)
+  brute force, error messages, headers and refresh tokens (37 checks)
 - `csrf-demo/csrf-check.sh`: CSRF (8 checks)
 - `access-control-demo/idor-check.sh`: accessing another user's files (13 checks)
 
-All 57 checks pass on the current version.
+58 checks in total.
 
 To run them, start the app with `docker compose up --build` and then:
 
@@ -20,9 +20,9 @@ To run them, start the app with `docker compose up --build` and then:
 ./security/access-control-demo/idor-check.sh
 ```
 
-`attack-tests.sh` takes a bit over a minute because one test has to wait for the refresh
-token grace period to run out (set `SKIP_SLOW=1` to skip it). Don't run it twice within a
-minute, since the rate limit test uses up the login attempts for your IP.
+Don't run `attack-tests.sh` twice within a minute, since the rate limit test uses up the login
+attempts for your IP. Registration is limited to 20 per 15 minutes per IP and one run registers
+7 users, so wait 15 minutes after two runs.
 
 
 ## SQL injection
@@ -72,6 +72,7 @@ React escaping and the CSP also protect against XSS but aren't tested separately
 | AUTH-4 | Unsigned token with `alg: none` | 401 | Only tokens signed with our key are accepted |
 | AUTH-5 | Register a username that already exists | 409 "Registration failed." | Doesn't say the user exists |
 | AUTH-6 | Register with the password `password` | 400 | Identity password policy |
+| AUTH-8 | Register an existing username with the password `password` | Same 400 body as AUTH-6 | The password is checked before the username, so weak-password probes can't tell which usernames exist |
 | AUTH-7 | Login with a nonexistent user vs. a wrong password | Both 401 "Invalid credentials." | Can't tell which usernames exist |
 
 
@@ -79,7 +80,7 @@ React escaping and the CSP also protect against XSS but aren't tested separately
 
 | Test | Input | Result | Why it's safe |
 |------|-------|--------|---------------|
-| BRUTE-1 | 5 wrong passwords, then the right one | 401 | Account is locked for 8-12 hours, and the response looks the same as a wrong password |
+| BRUTE-1 | 5 wrong passwords, then the right one | 401 | That username is blocked for 15 minutes from this IP only, so an attacker can't lock the real user out. The response looks the same as a wrong password. After 20 failures from any IPs the account is locked for 15 minutes |
 | BRUTE-2 | More than 10 logins in a minute from one IP | 429 | Login rate limit |
 
 
@@ -102,7 +103,7 @@ React escaping and the CSP also protect against XSS but aren't tested separately
 |------|-------|--------|---------------|
 | SESS-1 | Check the refresh cookie flags | HttpOnly, Secure, SameSite=Strict | JavaScript can't read it |
 | SESS-2 | Refresh using the cookie | 200, new token | Refresh token changes every time it's used |
-| SESS-3 | Use the old refresh token again after the 1 minute grace period | 401 | Treated as a stolen token |
+| SESS-3 | Use the old refresh token again right after rotating it | 401 | Every refresh token works once. Reuse (including two requests at the same time) is treated as a stolen token |
 | SESS-4 | Use the newest token after SESS-3 | 401 | When a stolen token is detected, all of the user's tokens are revoked |
 
 

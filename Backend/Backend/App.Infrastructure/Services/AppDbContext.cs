@@ -120,6 +120,8 @@ public class AppDbContext : IdentityDbContext<
                 .HasForeignKey(rt => rt.AppUserId)
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
+
+            b.HasIndex(rt => rt.TokenHash).IsUnique();
         });
 
         // Configure FileEntity → AppUser relationship and required fields
@@ -185,7 +187,7 @@ public class AppDbContext : IdentityDbContext<
             // (FindByNameAsync / FindByEmailAsync generate WHERE NormalizedUserName = @value).
             // Non-deterministic AES-256-GCM produces a different ciphertext for every call,
             // so those lookups would always return null.
-            // Passwords are already protected by Identity's PBKDF2 hash and are never stored
+            // Passwords are already protected by an Argon2id hash and are never stored
             // in plaintext, so omitting column encryption on these fields does not expose credentials.
         }
     }

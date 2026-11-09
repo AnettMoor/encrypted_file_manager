@@ -8,6 +8,7 @@ using App.Domain.Entities;
 using App.Domain.Identity;
 using Base.Helpers;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -18,6 +19,16 @@ namespace App.Infrastructure.Services;
 // and IConfiguration for JWT settings.
 public class AuthService : App.Application.Interfaces.IAuthService
 {
+    // Failed logins are throttled per (username, client IP) before the account-wide Identity
+    // lockout kicks in, so an attacker cannot lock a victim out from their own IP (A07).
+    private const int MaxFailuresPerUsernameAndIp = 5;
+    private static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(15);
+
+    // Used to run a password hash on paths that have no real user, so response time does not
+    // reveal whether a username exists or is locked (A07).
+    private static readonly AppUser DummyUser = new();
+    private static string? _dummyPasswordHash;
+
     private readonly UserManager<AppUser> _userManager;
     private readonly SignInManager<AppUser> _signInManager;
     private readonly IConfiguration _configuration;
@@ -26,6 +37,7 @@ public class AuthService : App.Application.Interfaces.IAuthService
     private readonly ILogger<AuthService> _logger;
     private readonly ISecurityEventLogger _securityLogger;
     private readonly IRequestContextProvider _requestContext;
+    private readonly IMemoryCache _cache;
 
     public AuthService(
         UserManager<AppUser> userManager,
@@ -35,7 +47,8 @@ public class AuthService : App.Application.Interfaces.IAuthService
         ILoginAttemptRepository loginAttemptRepo,
         ILogger<AuthService> logger,
         ISecurityEventLogger securityLogger,
-        IRequestContextProvider requestContext)
+        IRequestContextProvider requestContext,
+        IMemoryCache cache)
     {
         _userManager = userManager;
         _signInManager = signInManager;
@@ -45,6 +58,7 @@ public class AuthService : App.Application.Interfaces.IAuthService
         _logger = logger;
         _securityLogger = securityLogger;
         _requestContext = requestContext;
+        _cache = cache;
     }
 
     public async Task<JwtAuthResult> RegisterAsync(
@@ -52,6 +66,32 @@ public class AuthService : App.Application.Interfaces.IAuthService
     {
         var sourceIp = _requestContext.GetClientIpAddress() ?? "unknown";
         var correlationId = _requestContext.GetHeaderValue(HttpHeaders.CorrelationId);
+
+        // Validate the password BEFORE checking whether the username exists. Otherwise a weak
+        // password gives 400 for new usernames and 409 for existing ones, which lets anyone
+        // enumerate accounts without creating any (A07).
+        var passwordErrors = new List<IdentityError>();
+        foreach (var validator in _userManager.PasswordValidators)
+        {
+            var validation = await validator.ValidateAsync(
+                _userManager, new AppUser { UserName = username }, password);
+            if (!validation.Succeeded)
+                passwordErrors.AddRange(validation.Errors);
+        }
+
+        if (passwordErrors.Count > 0)
+        {
+            _securityLogger.LogAuthEvent(
+                "RegisterFailure",
+                userId: null,
+                correlationId: correlationId,
+                sourceIp: sourceIp,
+                outcome: "Failure",
+                detail: "PasswordPolicyFailed");
+
+            return JwtAuthResult.Fail(AuthErrorType.RegistrationFailed,
+                string.Join(" ", passwordErrors.Select(e => e.Description)));
+        }
 
         // Check if user already exists
         var existingUser = await _userManager.FindByNameAsync(username);
@@ -70,25 +110,25 @@ public class AuthService : App.Application.Interfaces.IAuthService
                 "Registration failed");
         }
 
-        // Create user with a refresh token
-        var refreshToken = new AppRefreshToken();
-        var appUser = new AppUser
-        {
-            UserName = username,
-            RefreshTokens = new List<AppRefreshToken> { refreshToken }
-        };
-        refreshToken.AppUser = appUser;
+        var appUser = new AppUser { UserName = username };
 
         var result = await _userManager.CreateAsync(appUser, password);
         if (!result.Succeeded)
         {
+            // A concurrent registration can still hit the unique index; Identity's message
+            // for that names the username, so map it to the generic error.
+            var isDuplicate = result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.DuplicateUserName));
+
             _securityLogger.LogAuthEvent(
                 "RegisterFailure",
                 userId: null,
                 correlationId: correlationId,
                 sourceIp: sourceIp,
                 outcome: "Failure",
-                detail: "IdentityValidationFailed");
+                detail: isDuplicate ? "UsernameAlreadyExists" : "IdentityValidationFailed");
+
+            if (isDuplicate)
+                return JwtAuthResult.Fail(AuthErrorType.UserAlreadyExists, "Registration failed");
 
             var errors = string.Join(" ", result.Errors.Select(e => e.Description));
             return JwtAuthResult.Fail(AuthErrorType.RegistrationFailed, errors);
@@ -117,8 +157,9 @@ public class AuthService : App.Application.Interfaces.IAuthService
             sourceIp: sourceIp,
             outcome: "Success");
 
+        var refreshToken = await _refreshTokenRepo.IssueAsync(appUser.Id);
         var jwt = await GenerateJwtAsync(appUser, expiresInSeconds);
-        return JwtAuthResult.Success(jwt, refreshToken.RefreshToken);
+        return JwtAuthResult.Success(jwt, refreshToken);
     }
 
 
@@ -127,9 +168,31 @@ public class AuthService : App.Application.Interfaces.IAuthService
         var sourceIp = _requestContext.GetClientIpAddress() ?? "unknown";
         var correlationId = _requestContext.GetHeaderValue(HttpHeaders.CorrelationId);
 
+        // Keyed on the submitted name (not the user ID) so unknown and existing usernames are
+        // throttled identically and the throttle itself does not reveal which accounts exist.
+        var throttleKey = $"login-failures:{_userManager.NormalizeName(username)}:{sourceIp}";
+        if (_cache.TryGetValue(throttleKey, out int recentFailures) &&
+            recentFailures >= MaxFailuresPerUsernameAndIp)
+        {
+            VerifyDummyPassword(password);
+
+            _securityLogger.LogAuthEvent(
+                "LoginFailure",
+                userId: null,
+                correlationId: correlationId,
+                sourceIp: sourceIp,
+                outcome: "Failure",
+                detail: "ThrottledUsernameAndIp");
+
+            return JwtAuthResult.Fail(AuthErrorType.InvalidCredentials, "User/Password problem");
+        }
+
         var appUser = await _userManager.FindByNameAsync(username);
         if (appUser == null)
         {
+            VerifyDummyPassword(password);
+            RecordLoginFailure(throttleKey);
+
             // Generic message to prevent user enumeration (A07).
             // Do NOT log the attempted username.
             _securityLogger.LogAuthEvent(
@@ -147,6 +210,9 @@ public class AuthService : App.Application.Interfaces.IAuthService
         // Return the same generic error as a wrong password to prevent lockout enumeration (A07).
         if (await _userManager.IsLockedOutAsync(appUser))
         {
+            VerifyDummyPassword(password);
+            RecordLoginFailure(throttleKey);
+
             _securityLogger.LogAuthEvent(
                 "LoginFailure",
                 userId: appUser.Id,
@@ -159,16 +225,13 @@ public class AuthService : App.Application.Interfaces.IAuthService
             return JwtAuthResult.Fail(AuthErrorType.InvalidCredentials, "User/Password problem");
         }
 
-        // lockoutOnFailure: true — Identity increments AccessFailedCount and triggers lockout at the threshold
+        // lockoutOnFailure: true — Identity increments AccessFailedCount and triggers the
+        // account-wide lockout (configured in Program.cs) at the threshold.
         var result = await _signInManager.CheckPasswordSignInAsync(appUser, password, lockoutOnFailure: true);
 
         if (result.IsLockedOut)
         {
-            // Override the default lockout duration with a random window between 8 and 12 hours
-            // to make timing-based enumeration harder (A07).
-            var jitter = TimeSpan.FromHours(8 + Random.Shared.NextDouble() * 4);
-            var randomLockoutEnd = DateTimeOffset.UtcNow.Add(jitter);
-            await _userManager.SetLockoutEndDateAsync(appUser, randomLockoutEnd);
+            RecordLoginFailure(throttleKey);
 
             _securityLogger.LogAuthEvent(
                 "AccountLocked",
@@ -186,6 +249,8 @@ public class AuthService : App.Application.Interfaces.IAuthService
 
         if (!result.Succeeded)
         {
+            RecordLoginFailure(throttleKey);
+
             _securityLogger.LogAuthEvent(
                 "LoginFailure",
                 userId: appUser.Id,
@@ -200,6 +265,8 @@ public class AuthService : App.Application.Interfaces.IAuthService
             return JwtAuthResult.Fail(AuthErrorType.InvalidCredentials, "User/Password problem");
         }
 
+        _cache.Remove(throttleKey);
+
         // Log successful login attempt
         await LogLoginAttemptAsync(appUser.Id, success: true);
 
@@ -213,12 +280,10 @@ public class AuthService : App.Application.Interfaces.IAuthService
         // Clean up expired refresh tokens
         await _refreshTokenRepo.DeleteExpiredTokensAsync(appUser.Id);
 
-        // Create new refresh token
-        var refreshToken = new AppRefreshToken { AppUserId = appUser.Id };
-        await _refreshTokenRepo.CreateAsync(refreshToken);
+        var refreshToken = await _refreshTokenRepo.IssueAsync(appUser.Id);
 
         var jwt = await GenerateJwtAsync(appUser, expiresInSeconds);
-        return JwtAuthResult.Success(jwt, refreshToken.RefreshToken);
+        return JwtAuthResult.Success(jwt, refreshToken);
     }
 
     public async Task<JwtAuthResult> RefreshTokenAsync(string jwt, string refreshToken, int expiresInSeconds)
@@ -303,48 +368,9 @@ public class AuthService : App.Application.Interfaces.IAuthService
             return JwtAuthResult.Fail(AuthErrorType.UserNotFound, "User not found");
         }
 
-        // Load valid refresh tokens
-        var validTokens = await _refreshTokenRepo.GetValidTokensForUserAsync(appUser.Id, refreshToken);
+        var storedToken = await _refreshTokenRepo.FindAsync(appUser.Id, refreshToken);
 
-        if (validTokens.Count == 0)
-        {
-            // Token not found among valid tokens — check if it was previously issued (theft detection).
-            // If the presented token matches a known-but-expired previous token, it signals reuse
-            // of an already-rotated token, which is a strong indicator of token theft.
-            // Per spec: revoke ALL refresh tokens for this user and force re-authentication.
-            var allUserTokens = await _refreshTokenRepo.GetTokensByValueAsync(appUser.Id, refreshToken);
-
-            if (allUserTokens.Count > 0)
-            {
-                // Token was previously valid but has been rotated — possible theft detected.
-                // Do NOT log the token value itself.
-                _securityLogger.LogAuthEvent(
-                    "TokenTheftDetected",
-                    userId: appUser.Id,
-                    correlationId: correlationId,
-                    sourceIp: sourceIp,
-                    outcome: "Failure",
-                    detail: "RotatedTokenReused_AllTokensRevoked");
-
-                await _refreshTokenRepo.DeleteAllForUserAsync(appUser.Id);
-                await _refreshTokenRepo.SaveChangesAsync();
-            }
-            else
-            {
-                _securityLogger.LogAuthEvent(
-                    "TokenRefreshFailure",
-                    userId: appUser.Id,
-                    correlationId: correlationId,
-                    sourceIp: sourceIp,
-                    outcome: "Failure",
-                    detail: "NoValidRefreshToken");
-            }
-
-            return JwtAuthResult.Fail(AuthErrorType.InvalidRefreshToken,
-                "RefreshTokens collection is null or empty - 0");
-        }
-
-        if (validTokens.Count != 1)
+        if (storedToken == null)
         {
             _securityLogger.LogAuthEvent(
                 "TokenRefreshFailure",
@@ -352,27 +378,63 @@ public class AuthService : App.Application.Interfaces.IAuthService
                 correlationId: correlationId,
                 sourceIp: sourceIp,
                 outcome: "Failure",
-                detail: "MultipleValidTokensFound");
+                detail: "NoValidRefreshToken");
 
-            return JwtAuthResult.Fail(AuthErrorType.InvalidRefreshToken,
-                "More than one valid refresh token found");
+            return JwtAuthResult.Fail(AuthErrorType.InvalidRefreshToken, "Refresh token not found");
         }
 
-        // Generate new JWT
-        var newJwt = await GenerateJwtAsync(appUser, expiresInSeconds);
-
-        // Rotate refresh token, keep old one valid for a short period
-        var existingToken = validTokens.First();
-        if (existingToken.RefreshToken == refreshToken)
+        // Every refresh token is single-use. A consumed token coming back means two parties
+        // hold it, which is a strong indicator of theft, however many rotations ago it was used.
+        // Per spec: revoke ALL refresh tokens for this user and force re-authentication.
+        if (storedToken.ConsumedAt != null)
         {
-            existingToken.PreviousRefreshToken = existingToken.RefreshToken;
-            existingToken.PreviousExpirationDT = DateTime.UtcNow.AddMinutes(1);
+            // Do NOT log the token value itself.
+            _securityLogger.LogAuthEvent(
+                "TokenTheftDetected",
+                userId: appUser.Id,
+                correlationId: correlationId,
+                sourceIp: sourceIp,
+                outcome: "Failure",
+                detail: "RotatedTokenReused_AllTokensRevoked");
 
-            existingToken.RefreshToken = Guid.NewGuid().ToString();
-            existingToken.ExpirationDT = DateTime.UtcNow.AddDays(7);
+            await _refreshTokenRepo.RevokeAllForUserAsync(appUser.Id);
 
-            await _refreshTokenRepo.SaveChangesAsync();
+            return JwtAuthResult.Fail(AuthErrorType.InvalidRefreshToken, "Refresh token already used");
         }
+
+        if (storedToken.ExpirationDT <= DateTime.UtcNow)
+        {
+            _securityLogger.LogAuthEvent(
+                "TokenRefreshFailure",
+                userId: appUser.Id,
+                correlationId: correlationId,
+                sourceIp: sourceIp,
+                outcome: "Failure",
+                detail: "RefreshTokenExpired");
+
+            return JwtAuthResult.Fail(AuthErrorType.InvalidRefreshToken, "Refresh token expired");
+        }
+
+        var newRefreshToken = await _refreshTokenRepo.RotateAsync(storedToken);
+
+        if (newRefreshToken == null)
+        {
+            // Another request rotated the same token between our read and our write: the same
+            // token was presented twice at once, so treat it exactly like reuse.
+            _securityLogger.LogAuthEvent(
+                "TokenTheftDetected",
+                userId: appUser.Id,
+                correlationId: correlationId,
+                sourceIp: sourceIp,
+                outcome: "Failure",
+                detail: "ConcurrentRotation_AllTokensRevoked");
+
+            await _refreshTokenRepo.RevokeAllForUserAsync(appUser.Id);
+
+            return JwtAuthResult.Fail(AuthErrorType.InvalidRefreshToken, "Refresh token already used");
+        }
+
+        var newJwt = await GenerateJwtAsync(appUser, expiresInSeconds);
 
         _securityLogger.LogAuthEvent(
             "TokenRefreshSuccess",
@@ -381,7 +443,7 @@ public class AuthService : App.Application.Interfaces.IAuthService
             sourceIp: sourceIp,
             outcome: "Success");
 
-        return JwtAuthResult.Success(newJwt, existingToken.RefreshToken);
+        return JwtAuthResult.Success(newJwt, newRefreshToken);
     }
 
     public async Task<LogoutResult> LogoutAsync(Guid userId, string refreshToken)
@@ -389,15 +451,8 @@ public class AuthService : App.Application.Interfaces.IAuthService
         var sourceIp = _requestContext.GetClientIpAddress() ?? "unknown";
         var correlationId = _requestContext.GetHeaderValue(HttpHeaders.CorrelationId);
 
-        // Load matching refresh tokens — do NOT log the token value
-        var tokens = await _refreshTokenRepo.GetTokensByValueAsync(userId, refreshToken);
-
-        foreach (var token in tokens)
-        {
-            _refreshTokenRepo.Remove(token);
-        }
-
-        var deleteCount = await _refreshTokenRepo.SaveChangesAsync();
+        // Do NOT log the token value
+        var deleteCount = await _refreshTokenRepo.RevokeAsync(userId, refreshToken);
 
         _securityLogger.LogAuthEvent(
             "LogoutSuccess",
@@ -423,6 +478,20 @@ public class AuthService : App.Application.Interfaces.IAuthService
             _configuration.GetValue<string>("JWT:Issuer")!,
             _configuration.GetValue<string>("JWT:Audience")!,
             expiresInSeconds);
+    }
+
+    // Spends the same time as a real password check on paths that have no password to check.
+    private void VerifyDummyPassword(string password)
+    {
+        var hasher = _userManager.PasswordHasher;
+        _dummyPasswordHash ??= hasher.HashPassword(DummyUser, Guid.NewGuid().ToString());
+        hasher.VerifyHashedPassword(DummyUser, _dummyPasswordHash, password);
+    }
+
+    private void RecordLoginFailure(string throttleKey)
+    {
+        var failures = _cache.TryGetValue(throttleKey, out int current) ? current + 1 : 1;
+        _cache.Set(throttleKey, failures, FailureWindow);
     }
 
     // Persists a login attempt record for audit and rate-limiting analysis.

@@ -21,24 +21,26 @@ cd encrypted_file_manager
 
 ## Step 2 — Create the `.env` file
 
-The project reads secrets from a `.env` file in the project root. Create it manually:
+The project reads secrets from a `.env` file in the project root. This command creates it with a random value for every secret:
 
 ```bash
-cat > .env << 'EOF'
+cat > .env << EOF
 POSTGRES_DB=securefilemanager
 POSTGRES_USER=postgres
-POSTGRES_PASSWORD=changeme_local_password
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
 
-JWT_KEY=changeme-jwt-signing-key-must-be-at-least-32-chars!
+JWT_KEY=$(openssl rand -base64 48)
 JWT_ISSUER=EncryptedFileManager
 JWT_AUDIENCE=EncryptedFileManagerUsers
 
-ENCRYPTION_KEY=changeme-32-byte-encryption-key!
+ENCRYPTION_KEY=$(openssl rand -hex 16)
+COLUMN_MASTER_KEY=$(openssl rand -hex 16)
 EOF
 ```
 
-> **Important:** Replace every `changeme-*` value with your own secrets before starting.  
-> `JWT_KEY` and `ENCRYPTION_KEY` must each be **at least 32 characters** long.  
+> **Important:** The API refuses to start if `JWT_KEY`, `ENCRYPTION_KEY` or `COLUMN_MASTER_KEY`
+> is missing, shorter than 32 bytes, or a placeholder (`dev-only…`, `changeme…`).
+> `ENCRYPTION_KEY` and `COLUMN_MASTER_KEY` must be **exactly 32 characters** (`openssl rand -hex 16`).
 > Never commit the `.env` file — it is already listed in `.gitignore`.
 
 ---

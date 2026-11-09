@@ -175,28 +175,16 @@ public class AuditLoggingMiddleware
             // Determine entity name and action from path
             var (entityName, entityId, action) = ExtractEntityInfo(context.Request.Path.Value ?? "", requestBody, responseBody);
 
-            // For updates, fetch the old entity via the audit service
+            // Request and response bodies are never persisted: file responses carry the decrypted
+            // filename, which must only ever be stored encrypted in the Files table (A04).
+            // The response body is read above only to find the created entity's ID.
+            // Entity snapshots contain ciphertext and metadata only.
             string? oldValues = null;
             string? newValues = null;
-            
-            if (action == "Updated" && entityId != Guid.Empty)
+
+            if ((action == "Updated" || action == "Deleted") && entityId != Guid.Empty)
             {
                 oldValues = await auditService.GetEntitySnapshotAsync(entityName, entityId);
-                newValues = FormatJsonValues(requestBody);
-            }
-            else if (action == "Created")
-            {
-                newValues = FormatJsonValues(responseBody);
-            }
-            else if (action == "Deleted" && entityId != Guid.Empty)
-            {
-                oldValues = await auditService.GetEntitySnapshotAsync(entityName, entityId);
-            }
-            else
-            {
-                // Fallback to request/response body
-                oldValues = GetOldValues(requestBody, action);
-                newValues = GetNewValues(responseBody, action);
             }
 
             // Calculate duration
@@ -227,34 +215,6 @@ public class AuditLoggingMiddleware
         }
     }
     
-    private static string? FormatJsonValues(string? jsonString)
-    {
-        if (string.IsNullOrEmpty(jsonString))
-            return null;
-        
-        try
-        {
-            using var doc = JsonDocument.Parse(jsonString);
-            // Remove 'id' from root level for cleaner output
-            if (doc.RootElement.TryGetProperty("id", out _))
-            {
-                var dict = new Dictionary<string, JsonElement>();
-                foreach (var prop in doc.RootElement.EnumerateObject())
-                {
-                    if (prop.Name.Equals("id", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    dict[prop.Name] = prop.Value;
-                }
-                return JsonSerializer.Serialize(dict);
-            }
-            return JsonSerializer.Serialize(doc.RootElement);
-        }
-        catch
-        {
-            return jsonString.Length > 4000 ? jsonString[..4000] : jsonString;
-        }
-    }
-
     private static (string entityName, Guid entityId, string action) ExtractEntityInfo(
         string path, 
         string requestBody, 
@@ -309,38 +269,6 @@ public class AuditLoggingMiddleware
         }
 
         return ("Unknown", Guid.Empty, action);
-    }
-
-    private static string? GetOldValues(string requestBody, string action)
-    {
-        if (action != "Updated" || string.IsNullOrEmpty(requestBody))
-            return null;
-
-        try
-        {
-            using var doc = JsonDocument.Parse(requestBody);
-            return JsonSerializer.Serialize(doc.RootElement);
-        }
-        catch
-        {
-            return requestBody.Length > 1000 ? requestBody[..1000] : requestBody;
-        }
-    }
-
-    private static string? GetNewValues(string responseBody, string action)
-    {
-        if (string.IsNullOrEmpty(responseBody))
-            return null;
-
-        try
-        {
-            using var doc = JsonDocument.Parse(responseBody);
-            return JsonSerializer.Serialize(doc.RootElement);
-        }
-        catch
-        {
-            return responseBody.Length > 1000 ? responseBody[..1000] : responseBody;
-        }
     }
 }
 

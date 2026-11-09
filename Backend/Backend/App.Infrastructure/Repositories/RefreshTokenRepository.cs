@@ -1,3 +1,6 @@
+using System.Buffers.Text;
+using System.Security.Cryptography;
+using System.Text;
 using App.Domain.Contracts;
 using App.Domain.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +10,9 @@ namespace App.Infrastructure.Repositories;
 
 public class RefreshTokenRepository : IRefreshTokenRepository
 {
+    private const int TokenBytes = 32;
+    private static readonly TimeSpan TokenLifetime = TimeSpan.FromDays(7);
+
     private readonly AppDbContext _context;
     private readonly ILogger<RefreshTokenRepository> _logger;
 
@@ -15,7 +21,7 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         _context = context;
         _logger = logger;
     }
-    
+
     public async Task<int> DeleteExpiredTokensAsync(Guid userId)
     {
         // EF Core InMemory provider does not support ExecuteDeleteAsync, so skip during integration tests
@@ -31,52 +37,83 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         _logger.LogInformation("Deleted {Count} expired refresh tokens for user {UserId}", deletedRows, userId);
         return deletedRows;
     }
-    
-    public async Task<AppRefreshToken> CreateAsync(AppRefreshToken token)
+
+    public async Task<string> IssueAsync(Guid userId)
     {
-        _context.RefreshTokens.Add(token);
+        var plaintext = AddNewToken(userId);
         await _context.SaveChangesAsync();
-        return token;
+        return plaintext;
     }
-    
-    // Tracked: the caller rotates the returned token and saves it. The DbContext defaults to
-    // NoTracking, so without AsTracking() the rotation would silently never be persisted.
-    public async Task<IList<AppRefreshToken>> GetValidTokensForUserAsync(Guid userId, string refreshToken)
+
+    // Tracked: RotateAsync modifies the returned row. The DbContext defaults to NoTracking.
+    public async Task<AppRefreshToken?> FindAsync(Guid userId, string refreshToken)
     {
+        var hash = Hash(refreshToken);
         return await _context.RefreshTokens
             .AsTracking()
-            .Where(t => t.AppUserId == userId)
-            .Where(t =>
-                (t.RefreshToken == refreshToken && t.ExpirationDT > DateTime.UtcNow) ||
-                (t.PreviousRefreshToken == refreshToken && t.PreviousExpirationDT > DateTime.UtcNow))
+            .SingleOrDefaultAsync(t => t.AppUserId == userId && t.TokenHash == hash);
+    }
+
+    public async Task<string?> RotateAsync(AppRefreshToken current)
+    {
+        // Changing Version makes the UPDATE conditional on the Version that was read, so if a
+        // concurrent request already rotated this token, the UPDATE matches no row and throws.
+        current.ConsumedAt = DateTime.UtcNow;
+        current.Version = Guid.NewGuid();
+
+        var plaintext = AddNewToken(current.AppUserId);
+
+        try
+        {
+            await _context.SaveChangesAsync();
+            return plaintext;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _context.ChangeTracker.Clear();
+            return null;
+        }
+    }
+
+    public async Task<int> RevokeAsync(Guid userId, string refreshToken)
+    {
+        var hash = Hash(refreshToken);
+        var tokens = await _context.RefreshTokens
+            .AsTracking()
+            .Where(t => t.AppUserId == userId && t.TokenHash == hash)
             .ToListAsync();
-    }
-    
-    public async Task<IList<AppRefreshToken>> GetTokensByValueAsync(Guid userId, string refreshToken)
-    {
-        return await _context.RefreshTokens
-            .Where(t => t.AppUserId == userId)
-            .Where(t =>
-                t.RefreshToken == refreshToken ||
-                t.PreviousRefreshToken == refreshToken)
-            .ToListAsync();
-    }
-    
-    public void Remove(AppRefreshToken token)
-    {
-        _context.RefreshTokens.Remove(token);
-    }
-    
-    public async Task<int> SaveChangesAsync()
-    {
+        _context.RefreshTokens.RemoveRange(tokens);
         return await _context.SaveChangesAsync();
     }
-    
-    public async Task DeleteAllForUserAsync(Guid userId)
+
+    // Tracked queries: the caller may already track one of these rows (FindAsync), and
+    // removing an untracked copy of it would conflict with that instance.
+    public async Task<int> RevokeAllForUserAsync(Guid userId)
     {
         var tokens = await _context.RefreshTokens
+            .AsTracking()
             .Where(t => t.AppUserId == userId)
             .ToListAsync();
         _context.RefreshTokens.RemoveRange(tokens);
+        return await _context.SaveChangesAsync();
     }
+
+    // Adds a new token row (not yet saved) and returns its plaintext value.
+    private string AddNewToken(Guid userId)
+    {
+        var plaintext = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(TokenBytes));
+
+        _context.RefreshTokens.Add(new AppRefreshToken
+        {
+            AppUserId = userId,
+            TokenHash = Hash(plaintext),
+            ExpirationDT = DateTime.UtcNow.Add(TokenLifetime)
+        });
+
+        return plaintext;
+    }
+
+    // Tokens are 256-bit random values, so a fast unsalted hash is sufficient.
+    private static string Hash(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 }

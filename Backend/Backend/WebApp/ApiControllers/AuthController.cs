@@ -33,7 +33,9 @@ public class AuthController : ControllerBase
     }
 
     // POST: api/v1/auth/register
+    // Rate-limited to 20 requests per 15 minutes per IP (A07: account enumeration, mass sign-up)
     [HttpPost("register")]
+    [EnableRateLimiting("RegisterPolicy")]
     public async Task<ActionResult<JwtResponseDto>> Register(
         [FromBody] RegisterRequestDto dto)
     {

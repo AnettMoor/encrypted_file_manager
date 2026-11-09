@@ -10,8 +10,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # Bound to loopback only: reachable from this machine for DB tools and `dotnet run`,
+    # never from the network. The api container reaches it over the compose network.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
@@ -35,6 +37,7 @@ services:
       JWT__Issuer:    ${JWT_ISSUER}
       JWT__Audience:  ${JWT_AUDIENCE}
       Encryption__Key: ${ENCRYPTION_KEY}
+      Encryption__ColumnMasterKey: ${COLUMN_MASTER_KEY}
       FileStorage__BasePath: ${FILE_STORAGE_BASE_PATH:-/app/uploads}
       # Allow the Nginx frontend origin (browser hits https://localhost)
       Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:-https://localhost}

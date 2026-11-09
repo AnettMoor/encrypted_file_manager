@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
@@ -86,7 +87,9 @@ builder.Services
     .PersistKeysToDbContext<AppDbContext>()
     .SetApplicationName("EncryptedFileManager");
 
-builder.Services.AddIdentity<AppUser, AppRole>(options => 
+// Identity core only: this is a pure JSON API, so the default Identity UI (Razor login and
+// register pages with their own cookie scheme and no lockout) is deliberately not registered (A02).
+builder.Services.AddIdentityCore<AppUser>(options =>
     {
         options.SignIn.RequireConfirmedAccount = false;
         // password policy
@@ -96,22 +99,34 @@ builder.Services.AddIdentity<AppUser, AppRole>(options =>
         options.Password.RequireNonAlphanumeric = true;
         options.Password.RequiredLength = 8;
         options.Password.RequiredUniqueChars = 6;
-        // Brute-force lockout: lock account for 24 hours after 5 consecutive failures (A07)
+        // Account-wide brute-force lockout (A07). AuthService throttles each (username, IP)
+        // pair after 5 failures first, so one attacker IP cannot lock the victim out; this
+        // higher, short lockout only triggers on attacks spread across many IPs.
         options.Lockout.AllowedForNewUsers = true;
-        options.Lockout.MaxFailedAccessAttempts = 5;
-        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromDays(1);
+        options.Lockout.MaxFailedAccessAttempts = 20;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
     })
-    .AddDefaultUI()
+    .AddRoles<AppRole>()
     .AddEntityFrameworkStores<AppDbContext>()
+    .AddSignInManager()
     .AddDefaultTokenProviders();
 
+// Argon2id instead of Identity's default PBKDF2 (A04). Existing PBKDF2 hashes are upgraded on next login.
+builder.Services.Replace(
+    ServiceDescriptor.Scoped<IPasswordHasher<AppUser>, Argon2idPasswordHasher>());
+
+// Holds the per-(username, IP) failed-login counters used by AuthService.
+builder.Services.AddMemoryCache();
+
+// Secrets are never read from appsettings.json (A02/A04): they come from environment variables
+// (docker-compose .env) or appsettings.Development.json, and startup fails if one is missing.
+var jwtKey = RequireSecret(builder.Configuration, builder.Environment, "JWT:Key");
+
 JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear(); // => remove default claims
-// Do NOT override default auth scheme — let AddIdentity's cookie scheme remain the default
-// for MVC/Razor pages. API controllers explicitly specify JwtBearerDefaults.AuthenticationScheme.
 
 // read header, extract claims, validate
 builder.Services
-    .AddAuthentication()
+    .AddAuthentication(Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(cfg =>
     {
         cfg.RequireHttpsMetadata = !builder.Environment.IsDevelopment();
@@ -120,8 +135,9 @@ builder.Services
         {
             ValidIssuer = builder.Configuration["JWT:Issuer"],
             ValidAudience = builder.Configuration["JWT:Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(builder.Configuration["JWT:Key"]!)),
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+            ValidateIssuerSigningKey = true,
+            ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
             ClockSkew = TimeSpan.Zero // remove delay of token when expire
         };
     });
@@ -139,6 +155,18 @@ builder.Services.AddRateLimiter(options =>
             {
                 PermitLimit = 10,
                 Window = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            }));
+
+    // Registration: 20 per 15 minutes per IP. Limits account-existence probing and mass sign-up.
+    options.AddPolicy("RegisterPolicy", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(15),
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
                 QueueLimit = 0
             }));
@@ -246,7 +274,7 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddLocalization();
 
 //register all classes inheriting controller or controllerbase
-builder.Services.AddControllersWithViews(options =>
+builder.Services.AddControllers(options =>
     {
         options.ModelBinderProviders.Insert(0, new WebApp.ModelBinders.InvariantDateTimeModelBinderProvider());
     })
@@ -258,7 +286,6 @@ builder.Services.AddControllersWithViews(options =>
         // exposing internal DTO type names and namespaces (A10: error handling).
         options.AllowInputFormatterExceptionMessages = false;
     })
-    .AddViewLocalization()
     .AddDataAnnotationsLocalization();
 
 //dependency injection == When a request needs IInterface, create/use Implementation.
@@ -287,17 +314,16 @@ builder.Services.AddScoped<App.Application.Interfaces.IAuditService, App.Infrast
 builder.Services.AddScoped<App.Application.Interfaces.ISecurityEventLogger, SecurityEventLogger>();
 
 // Register encryption service with key from configuration
-var encryptionKey = builder.Configuration.GetValue<string>("Encryption:Key")
-    ?? throw new InvalidOperationException("Encryption:Key not found in configuration.");
+var encryptionKey = RequireSecret(builder.Configuration, builder.Environment, "Encryption:Key");
 builder.Services.AddScoped<App.Application.Interfaces.IEncryptionService>(
     _ => new App.Application.Services.EncryptionService(
         System.Text.Encoding.UTF8.GetBytes(encryptionKey)));
 
 // Register column-level encryption service (Always Encrypted pattern).
 // Singleton because it is stateless — it only holds the Column Master Key.
-// The CMK lives outside the database (configuration / environment / key vault), so the database server never has access to it.
-var columnMasterKey = builder.Configuration.GetValue<string>("Encryption:ColumnMasterKey")
-    ?? encryptionKey; // fall back to the file-encryption key in development
+// The CMK lives outside the database (environment / key vault), so the database server never has access to it.
+// It has no fallback: it must be its own secret, never the file key or a committed default.
+var columnMasterKey = RequireSecret(builder.Configuration, builder.Environment, "Encryption:ColumnMasterKey");
 builder.Services.AddSingleton<App.Application.Interfaces.IColumnEncryptionService>(
     _ => new App.Application.Services.ColumnEncryptionService(
         System.Text.Encoding.UTF8.GetBytes(columnMasterKey)));
@@ -383,11 +409,6 @@ app.UseCors("CorsAllowAll");
 // Reject state-changing /api requests from origins outside the CORS allowlist (CSRF)
 app.UseCsrfOriginCheck(allowedOrigins);
 
-// Static files must be served BEFORE authentication/authorization so that
-// uploaded photos (wwwroot/uploads) and other assets are accessible without tokens.
-app.UseStaticFiles();
-app.MapStaticAssets();
-
 app.UseRouting();
 
 // Apply rate limiting before authentication so unauthenticated requests are also limited
@@ -402,39 +423,47 @@ app.UseAuditLogging();
 
 app.UseAuthorization();
 
-app.UseSwagger();
-app.UseSwaggerUI(options =>
+// API documentation is a development aid only; it is not exposed in Production (A02).
+if (app.Environment.IsDevelopment())
 {
-    var provider = app.Services.GetRequiredService<IApiVersionDescriptionProvider>();
-    foreach (var description in provider.ApiVersionDescriptions)
+    app.UseSwagger();
+    app.UseSwaggerUI(options =>
     {
-        options.SwaggerEndpoint(
-            $"/swagger/{description.GroupName}/swagger.json",
-            description.GroupName.ToUpperInvariant()
-        );
-    }
-    // serve from root
-    // options.RoutePrefix = string.Empty;
-});
+        var provider = app.Services.GetRequiredService<IApiVersionDescriptionProvider>();
+        foreach (var description in provider.ApiVersionDescriptions)
+        {
+            options.SwaggerEndpoint(
+                $"/swagger/{description.GroupName}/swagger.json",
+                description.GroupName.ToUpperInvariant()
+            );
+        }
+        // serve from root
+        // options.RoutePrefix = string.Empty;
+    });
+}
 
-// Ensure uploads directory exists for aircraft photos
-var uploadsPath = Path.Combine(app.Environment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"), "uploads", "aircraft");
-Directory.CreateDirectory(uploadsPath);
-
-app.MapControllerRoute(
-        name: "areas",
-        pattern: "{area:exists}/{controller=SystemAdmin}/{action=Dashboard}/{id?}")
-    .WithStaticAssets();
-
-app.MapControllerRoute(
-        name: "default",
-        pattern: "{controller=Home}/{action=Index}/{id?}")
-    .WithStaticAssets();
-
-app.MapRazorPages()
-    .WithStaticAssets();
+app.MapControllers();
 
 app.Run();
+
+// Reads a secret that must be at least 32 bytes. Outside Development, values that are known
+// placeholders (the dev defaults and the examples in run.md) are rejected as well.
+static string RequireSecret(IConfiguration configuration, IHostEnvironment environment, string key)
+{
+    var value = configuration[key];
+
+    if (string.IsNullOrWhiteSpace(value) || Encoding.UTF8.GetByteCount(value) < 32)
+        throw new InvalidOperationException(
+            $"Configuration value '{key}' must be set to a secret of at least 32 bytes.");
+
+    string[] placeholderMarkers = ["dev-only", "changeme"];
+    if (!environment.IsDevelopment() &&
+        placeholderMarkers.Any(marker => value.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+        throw new InvalidOperationException(
+            $"Configuration value '{key}' is a development or example placeholder. Set a real secret.");
+
+    return value;
+}
 
 static void SetupAppData(IApplicationBuilder app, IWebHostEnvironment env, IConfiguration configuration)
 {
