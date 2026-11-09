@@ -10,6 +10,7 @@ using App.Domain.Identity;
 using Asp.Versioning;
 using Asp.Versioning.ApiExplorer;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.RateLimiting;
@@ -130,13 +131,17 @@ builder.Services
 // A global ApiPolicy of 200 req/min per IP covers all other endpoints.
 builder.Services.AddRateLimiter(options =>
 {
-    options.AddFixedWindowLimiter("LoginPolicy", limiterOptions =>
-    {
-        limiterOptions.PermitLimit = 10;
-        limiterOptions.Window = TimeSpan.FromMinutes(1);
-        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        limiterOptions.QueueLimit = 0;
-    });
+    // Partitioned by client IP so one attacker cannot exhaust the login budget for everyone.
+    options.AddPolicy("LoginPolicy", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0
+            }));
 
     // Generic API rate limit — 200 requests per minute per IP
     options.AddFixedWindowLimiter("ApiPolicy", limiterOptions =>
@@ -301,6 +306,21 @@ builder.Services.AddScoped<App.Application.Interfaces.IFileStorageService, Local
 var app = builder.Build();
 // ============================================== PIPELINE ===============================
 SetupAppData(app, app.Environment, app.Configuration);
+
+// ── Forwarded headers — restore the real client IP/scheme behind the Nginx proxy ──
+// Without this, RemoteIpAddress is the Nginx container for every request, which makes
+// per-IP rate limiting global and records the proxy's IP in security logs.
+// Only private (Docker network) proxies are trusted, so a client calling the API directly
+// cannot spoof its IP with a forged X-Forwarded-For header.
+var forwardedOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1
+};
+forwardedOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("10.0.0.0/8"));
+forwardedOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("172.16.0.0/12"));
+forwardedOptions.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("192.168.0.0/16"));
+app.UseForwardedHeaders(forwardedOptions);
 
 // ── Correlation ID — must be first so all subsequent middleware can read it ──
 app.UseCorrelationId();

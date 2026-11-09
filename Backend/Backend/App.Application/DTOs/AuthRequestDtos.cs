@@ -33,14 +33,15 @@ public class RegisterRequestDto
 // Request DTO for token refresh with validation attributes.
     public class RefreshTokenRequestDto
     {
+        // JWTs with identity + role claims exceed 512 chars; 4096 still bounds the input.
         [Required]
         [MinLength(1)]
-        [StringLength(512)]
+        [StringLength(4096)]
         public string Jwt { get; set; } = default!;
 
-        [Required]
-        [MinLength(1)]
+        // Optional: the refresh token normally arrives in the HttpOnly cookie, and the
+        // frontend sends an empty string here. Only used as a fallback when no cookie is present.
         [StringLength(512)]
-        public string RefreshToken { get; set; } = default!;
+        public string? RefreshToken { get; set; }
     }
 }
