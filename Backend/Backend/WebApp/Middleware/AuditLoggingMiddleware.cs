@@ -67,8 +67,16 @@ public class AuditLoggingMiddleware
         // Store the start time for duration calculation
         var startTime = DateTime.UtcNow;
 
-        // Do NOT capture request body — it may contain sensitive data (passwords, file content, etc.)
-        var requestBody = string.Empty;
+        // Routing has already run, so the target entity and ID come from route data.
+        var (entityName, entityId, action) = ResolveAuditTarget(context);
+
+        // The "before" snapshot must be taken before the request changes the entity.
+        // It is only persisted if the request succeeds (which implies the ownership check passed).
+        string? oldValues = null;
+        if ((action == "Updated" || action == "Deleted") && entityId != Guid.Empty)
+        {
+            oldValues = await auditService.GetEntitySnapshotAsync(entityName, entityId);
+        }
 
         // Capture the original response body
         var originalBody = context.Response.Body;
@@ -94,11 +102,17 @@ public class AuditLoggingMiddleware
             // Log if it's a successful write operation
             if (statusCode >= 200 && statusCode < 300)
             {
+                // A created entity's ID is only known from the response body.
+                if (entityId == Guid.Empty && action == "Created")
+                    entityId = ExtractIdFromResponse(responseBody);
+
                 await LogAuditAsync(
                     context,
                     auditService,
-                    requestBody,
-                    responseBody,
+                    entityName,
+                    entityId,
+                    action,
+                    oldValues,
                     startTime);
             }
         }
@@ -147,8 +161,10 @@ public class AuditLoggingMiddleware
     private async Task LogAuditAsync(
         HttpContext context,
         IAuditService auditService,
-        string requestBody,
-        string responseBody,
+        string entityName,
+        Guid entityId,
+        string action,
+        string? oldValues,
         DateTime startTime)
     {
         try
@@ -172,20 +188,11 @@ public class AuditLoggingMiddleware
                 tenantId = parsedTenant;
             }
 
-            // Determine entity name and action from path
-            var (entityName, entityId, action) = ExtractEntityInfo(context.Request.Path.Value ?? "", requestBody, responseBody);
-
             // Request and response bodies are never persisted: file responses carry the decrypted
             // filename, which must only ever be stored encrypted in the Files table (A04).
-            // The response body is read above only to find the created entity's ID.
+            // The response body is read only to find the created entity's ID.
             // Entity snapshots contain ciphertext and metadata only.
-            string? oldValues = null;
             string? newValues = null;
-
-            if ((action == "Updated" || action == "Deleted") && entityId != Guid.Empty)
-            {
-                oldValues = await auditService.GetEntitySnapshotAsync(entityName, entityId);
-            }
 
             // Calculate duration
             var duration = DateTime.UtcNow - startTime;
@@ -215,60 +222,59 @@ public class AuditLoggingMiddleware
         }
     }
     
-    private static (string entityName, Guid entityId, string action) ExtractEntityInfo(
-        string path, 
-        string requestBody, 
-        string responseBody)
+    // Maps controller names to the entity names that IAuditService understands for snapshots.
+    private static readonly Dictionary<string, string> EntityNamesByController =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Files"] = "FileEntity"
+        };
+
+    // Resolves the audited entity from route data (controller, {id}) and the action from the
+    // HTTP method, instead of guessing from the URL shape or the response body.
+    private static (string entityName, Guid entityId, string action) ResolveAuditTarget(HttpContext context)
     {
-        var action = "Unknown"; // Default action
-        
-        // Try to determine action from response or request
-        if (!string.IsNullOrEmpty(responseBody))
+        var controller = context.GetRouteValue("controller") as string;
+        var routeAction = context.GetRouteValue("action") as string;
+
+        var entityName = controller == null
+            ? "Unknown"
+            : EntityNamesByController.GetValueOrDefault(controller, controller);
+
+        var entityId = Guid.TryParse(context.GetRouteValue("id")?.ToString(), out var id)
+            ? id
+            : Guid.Empty;
+
+        var action = string.Equals(routeAction, "Restore", StringComparison.OrdinalIgnoreCase)
+            ? "Restored"
+            : context.Request.Method.ToUpperInvariant() switch
+            {
+                "POST" => "Created",
+                "PUT" or "PATCH" => "Updated",
+                "DELETE" => "Deleted",
+                _ => "Unknown"
+            };
+
+        return (entityName, entityId, action);
+    }
+
+    private static Guid ExtractIdFromResponse(string responseBody)
+    {
+        if (string.IsNullOrEmpty(responseBody))
+            return Guid.Empty;
+
+        try
         {
-            try
-            {
-                using var doc = JsonDocument.Parse(responseBody);
-                // If we got here with a response, it's likely a create
-                action = "Created";
-            }
-            catch
-            {
-                action = "Updated";
-            }
+            using var doc = JsonDocument.Parse(responseBody);
+            return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                   doc.RootElement.TryGetProperty("id", out var idElement) &&
+                   idElement.TryGetGuid(out var responseId)
+                ? responseId
+                : Guid.Empty;
         }
-
-        // Try to extract entity name from path (e.g., /api/files/123 -> File)
-        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-
-        if (segments.Length >= 3 && segments[1].Equals("api", StringComparison.OrdinalIgnoreCase))
+        catch (JsonException)
         {
-            var entityName = segments[2].TrimEnd('s'); // Remove plural (files -> file)
-            
-            // Try to get ID from path or response
-            if (segments.Length >= 4 && Guid.TryParse(segments[3], out var id))
-            {
-                return (entityName, id, action);
-            }
-
-            // Try to get ID from response body
-            if (!string.IsNullOrEmpty(responseBody))
-            {
-                try
-                {
-                    using var doc = JsonDocument.Parse(responseBody);
-                    if (doc.RootElement.TryGetProperty("id", out var idElement) && 
-                        idElement.TryGetGuid(out var responseId))
-                    {
-                        return (entityName, responseId, action);
-                    }
-                }
-                catch { }
-            }
-
-            return (entityName, Guid.Empty, action);
+            return Guid.Empty;
         }
-
-        return ("Unknown", Guid.Empty, action);
     }
 }
 

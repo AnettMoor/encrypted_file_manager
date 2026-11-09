@@ -114,7 +114,11 @@ public class AuditService : IAuditService
             switch (entityName)
             {
                 case "FileEntity":
-                    entity = await _dbContext.Files.FindAsync(entityId);
+                    // Untracked: the snapshot is taken before the request's own service code
+                    // loads and modifies the same row in this DbContext.
+                    entity = await _dbContext.Files
+                        .AsNoTracking()
+                        .FirstOrDefaultAsync(f => f.Id == entityId);
                     break;
                 default:
                     _logger.LogWarning("Entity type {EntityName} not supported for snapshot", entityName);
