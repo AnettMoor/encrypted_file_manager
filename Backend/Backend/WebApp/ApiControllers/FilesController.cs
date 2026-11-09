@@ -1,5 +1,6 @@
 using App.Application.DTOs;
 using App.Application.Interfaces;
+using App.Application.Services;
 using Base.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -111,7 +112,8 @@ public class FilesController : ControllerBase
             return NotFound();
         }
 
-        var (decryptedBytes, contentType, fileName) = result.Value;
+        // The stored content type is client-supplied, so it is not echoed back.
+        var (decryptedBytes, _, fileName) = result.Value;
 
         // Sanitise the filename for the Content-Disposition header only — never log it.
         var safeFileName = Path.GetFileName(fileName);
@@ -125,7 +127,9 @@ public class FilesController : ControllerBase
             outcome: "Success",
             fileSizeBytes: decryptedBytes.LongLength);
 
-        return File(decryptedBytes, contentType, safeFileName);
+        // Always serve as opaque binary with Content-Disposition: attachment so the browser
+        // saves the file instead of rendering it (e.g. uploaded HTML/SVG cannot run as XSS).
+        return File(decryptedBytes, "application/octet-stream", safeFileName);
     }
 
     // GET: api/v1/Files/deleted
@@ -155,6 +159,10 @@ public class FilesController : ControllerBase
         if (file == null || file.Length == 0)
             return BadRequest("File is required.");
 
+        var fileName = FileNameValidator.Validate(file.FileName, out var fileNameError);
+        if (fileName == null)
+            return BadRequest(fileNameError);
+
         using var memoryStream = new MemoryStream();
 
         await file.CopyToAsync(memoryStream);
@@ -167,7 +175,7 @@ public class FilesController : ControllerBase
 
         var result = await _fileService.CreateAsync(
             userId.Value,
-            file.FileName,
+            fileName,
             fileContent,
             file.ContentType,
             storageKey,
@@ -203,6 +211,10 @@ public class FilesController : ControllerBase
         if (file == null || file.Length == 0)
             return BadRequest("File is required.");
 
+        var fileName = FileNameValidator.Validate(file.FileName, out var fileNameError);
+        if (fileName == null)
+            return BadRequest(fileNameError);
+
         using var memoryStream = new MemoryStream();
 
         await file.CopyToAsync(memoryStream);
@@ -214,7 +226,7 @@ public class FilesController : ControllerBase
             var result = await _fileService.UpdateAsync(
                 id,
                 userId.Value,
-                file.FileName,
+                fileName,
                 fileContent,
                 file.ContentType,
                 userId.Value.ToString());
