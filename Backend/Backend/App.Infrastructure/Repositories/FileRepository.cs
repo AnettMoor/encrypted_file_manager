@@ -35,21 +35,23 @@ public class FileRepository
             .SingleOrDefaultAsync(x => x.Id == id && x.AppUserId == appUserId);
     }
 
+    // Soft-deleted rows are hidden by the global query filter, so it must be bypassed here.
+    // IsDeleted is a computed property EF cannot translate; filter on DeletedAt instead.
     public async Task<IEnumerable<FileEntity>> GetAllDeletedAsync(Guid appUserId)
     {
         return await RepositoryDbSet
-            .AsTracking()
+            .IgnoreQueryFilters()
             .Where(x => x.AppUserId == appUserId)
-            .Where(x => x.IsDeleted)
+            .Where(x => x.DeletedAt != null)
             .ToListAsync();
     }
-    
-    public async Task<FileEntity?> GetDeletedByIdTrackingAsync(Guid id)
+
+    public async Task<FileEntity?> GetDeletedByIdTrackingAsync(Guid id, Guid appUserId)
     {
         return await RepositoryDbSet
             .IgnoreQueryFilters()
             .AsTracking()
-            .SingleOrDefaultAsync(x => x.Id == id && x.IsDeleted);
+            .SingleOrDefaultAsync(x => x.Id == id && x.AppUserId == appUserId && x.DeletedAt != null);
     }
 }
 

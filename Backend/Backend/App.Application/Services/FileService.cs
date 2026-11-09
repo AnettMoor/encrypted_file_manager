@@ -217,9 +217,9 @@ public class FileService : IFileService
         string restoredBy)
     {
         var file =
-            await _fileRepository.GetDeletedByIdTrackingAsync(id);
+            await _fileRepository.GetDeletedByIdTrackingAsync(id, appUserId);
 
-        if (file == null || file.AppUserId != appUserId)
+        if (file == null)
         {
             throw new InvalidOperationException(
                 "File not found or not deleted");
