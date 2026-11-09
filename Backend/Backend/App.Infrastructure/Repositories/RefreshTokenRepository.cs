@@ -39,9 +39,12 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         return token;
     }
     
+    // Tracked: the caller rotates the returned token and saves it. The DbContext defaults to
+    // NoTracking, so without AsTracking() the rotation would silently never be persisted.
     public async Task<IList<AppRefreshToken>> GetValidTokensForUserAsync(Guid userId, string refreshToken)
     {
         return await _context.RefreshTokens
+            .AsTracking()
             .Where(t => t.AppUserId == userId)
             .Where(t =>
                 (t.RefreshToken == refreshToken && t.ExpirationDT > DateTime.UtcNow) ||

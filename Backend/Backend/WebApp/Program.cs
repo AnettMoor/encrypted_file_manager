@@ -254,6 +254,9 @@ builder.Services.AddControllersWithViews(options =>
     {
         options.JsonSerializerOptions.Converters.Add(
             new System.Text.Json.Serialization.JsonStringEnumConverter());
+        // Malformed JSON returns a generic "input was not valid" message instead of
+        // exposing internal DTO type names and namespaces (A10: error handling).
+        options.AllowInputFormatterExceptionMessages = false;
     })
     .AddViewLocalization()
     .AddDataAnnotationsLocalization();
