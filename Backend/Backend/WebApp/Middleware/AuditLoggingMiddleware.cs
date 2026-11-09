@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using App.Application.DTOs;
 using App.Application.Interfaces;
 using App.Application;
@@ -25,10 +26,13 @@ public class AuditLoggingMiddleware
     private static readonly HashSet<string> ExcludedPaths = new(StringComparer.OrdinalIgnoreCase)
     {
         "/health",
-        "/swagger",
-        "/api/auth/login",
-        "/api/auth/register"
+        "/swagger"
     };
+
+    // Auth endpoints (login, register, refresh-token, logout) return JWTs in the response body,
+    // so their bodies must never be captured into the audit trail. Matches any API version.
+    private static readonly Regex AuthPathPattern =
+        new(@"^/api/v\d+(\.\d+)?/auth(/|$)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public AuditLoggingMiddleware(
         RequestDelegate next,
@@ -51,9 +55,18 @@ public class AuditLoggingMiddleware
             return;
         }
 
+        // Read-only requests and auth endpoints are never audited, so their response bodies
+        // (file downloads up to 25 MB, JWTs) are not buffered — only 401/403 events are logged.
+        if (!WriteMethods.Contains(context.Request.Method) || AuthPathPattern.IsMatch(path))
+        {
+            await _next(context);
+            LogAccessControlFailureIfDenied(context, securityLogger);
+            return;
+        }
+
         // Store the start time for duration calculation
         var startTime = DateTime.UtcNow;
-        
+
         // Do NOT capture request body — it may contain sensitive data (passwords, file content, etc.)
         var requestBody = string.Empty;
 
@@ -76,32 +89,10 @@ public class AuditLoggingMiddleware
 
             var statusCode = context.Response.StatusCode;
 
-            // Emit structured access-control failure log for 401/403 responses.
-            if (statusCode is 401 or 403)
-            {
-                Guid? userId = null;
-                if (context.User.Identity?.IsAuthenticated == true)
-                {
-                    var claim = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-                    if (!string.IsNullOrEmpty(claim) && Guid.TryParse(claim, out var parsed))
-                        userId = parsed;
-                }
+            LogAccessControlFailureIfDenied(context, securityLogger);
 
-                var correlationId = context.Items.TryGetValue(CorrelationIdMiddleware.CorrelationIdKey, out var corrObj)
-                    ? corrObj as string
-                    : context.Request.Headers[HttpHeaders.CorrelationId].FirstOrDefault();
-
-                securityLogger.LogAccessControlFailure(
-                    resource: context.Request.Path.Value ?? "unknown",
-                    userId: userId,
-                    correlationId: correlationId,
-                    sourceIp: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                    statusCode: statusCode,
-                    reason: statusCode == 401 ? "Unauthenticated" : "Forbidden");
-            }
-
-            // Log if it's a write operation and successful
-            if (WriteMethods.Contains(context.Request.Method) && statusCode >= 200 && statusCode < 300)
+            // Log if it's a successful write operation
+            if (statusCode >= 200 && statusCode < 300)
             {
                 await LogAuditAsync(
                     context,
@@ -111,6 +102,36 @@ public class AuditLoggingMiddleware
                     startTime);
             }
         }
+    }
+
+    // Emit structured access-control failure log for 401/403 responses.
+    private static void LogAccessControlFailureIfDenied(
+        HttpContext context,
+        ISecurityEventLogger securityLogger)
+    {
+        var statusCode = context.Response.StatusCode;
+        if (statusCode is not (401 or 403))
+            return;
+
+        Guid? userId = null;
+        if (context.User.Identity?.IsAuthenticated == true)
+        {
+            var claim = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (!string.IsNullOrEmpty(claim) && Guid.TryParse(claim, out var parsed))
+                userId = parsed;
+        }
+
+        var correlationId = context.Items.TryGetValue(CorrelationIdMiddleware.CorrelationIdKey, out var corrObj)
+            ? corrObj as string
+            : context.Request.Headers[HttpHeaders.CorrelationId].FirstOrDefault();
+
+        securityLogger.LogAccessControlFailure(
+            resource: context.Request.Path.Value ?? "unknown",
+            userId: userId,
+            correlationId: correlationId,
+            sourceIp: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            statusCode: statusCode,
+            reason: statusCode == 401 ? "Unauthenticated" : "Forbidden");
     }
 
     private bool ShouldSkipAudit(string path)

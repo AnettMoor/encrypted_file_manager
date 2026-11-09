@@ -24,6 +24,21 @@ using WebApp.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// logging
+// Outside Development, every log entry is written as one JSON object per line, with the
+// message-template properties (UserId, CorrelationId, SourceIp, ...) as separate fields so
+// logs can be filtered and alerted on by a log aggregator. Development keeps readable text.
+if (!builder.Environment.IsDevelopment())
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddJsonConsole(options =>
+    {
+        options.IncludeScopes = true;
+        options.UseUtcTimestamp = true;
+        options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+    });
+}
+
 // Set default culture for LangStr support - must be done before any seeding
 var defaultCulture = new System.Globalization.CultureInfo("en");
 System.Globalization.CultureInfo.DefaultThreadCurrentCulture = defaultCulture;
