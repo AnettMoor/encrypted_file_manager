@@ -4,11 +4,10 @@ using Microsoft.Extensions.Logging;
 
 namespace App.Infrastructure.Services;
 
-/// <summary>
+
 /// Stores encrypted file bytes on the local file system.
 /// Files are written as opaque binary blobs — no plaintext ever touches disk.
 /// The storage root is configured via "FileStorage:BasePath" in appsettings.
-/// </summary>
 public class LocalFileStorageService : IFileStorageService
 {
     private readonly string _basePath;

@@ -179,15 +179,16 @@ builder.Services.Configure<RequestLocalizationOptions>(options =>
     };
 });
 
+// Shared by CORS and the CSRF Origin check so both trust exactly the same origins.
+var allowedOrigins = builder.Configuration
+    .GetSection("Cors:AllowedOrigins")
+    .Get<string[]>()
+    ?? (builder.Environment.IsDevelopment()
+        ? new[] { "https://localhost:5173", "http://localhost:5173" }
+        : Array.Empty<string>());
+
 builder.Services.AddCors(options =>
 {
-    var allowedOrigins = builder.Configuration
-        .GetSection("Cors:AllowedOrigins")
-        .Get<string[]>()
-        ?? (builder.Environment.IsDevelopment()
-            ? new[] { "https://localhost:5173", "http://localhost:5173" }
-            : Array.Empty<string>());
-
     options.AddPolicy("CorsAllowAll", policy =>
     {
         policy
@@ -340,6 +341,9 @@ app.UseRequestLocalization(options: app.Services
     .GetService<IOptions<RequestLocalizationOptions>>()!.Value);
 
 app.UseCors("CorsAllowAll");
+
+// Reject state-changing /api requests from origins outside the CORS allowlist (CSRF)
+app.UseCsrfOriginCheck(allowedOrigins);
 
 // Static files must be served BEFORE authentication/authorization so that
 // uploaded photos (wwwroot/uploads) and other assets are accessible without tokens.

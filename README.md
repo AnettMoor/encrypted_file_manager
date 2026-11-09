@@ -14,7 +14,8 @@ the course, including:
 
 - JWT-based authentication with rotated, cookie-stored refresh tokens
 - Server-side encryption of file contents and filenames (AES-256-GCM)
-- CSRF and XSS defence
+- CSRF defence (Bearer-token API auth, Origin checks, `SameSite=Strict`
+  cookies — see [CSRF protection](#csrf-protection)) and XSS defence
 - Input validation and secure file handling
 - Per-user, role-based access control on all file operations
 - SQL injection prevention via parameterized queries (EF Core)
@@ -112,6 +113,63 @@ and decryption happen entirely inside the .NET application process (the
 - [`ColumnEncryptionService`](Backend/Backend/App.Application/Services/ColumnEncryptionService.cs) — AES-256-GCM implementation
 - [`EncryptedConverter`](Backend/Backend/App.Infrastructure/Converters/EncryptedConverter.cs) — EF Core `ValueConverter` that wires encryption into the ORM read/write path
 - [`AppDbContext.OnModelCreating`](Backend/Backend/App.Infrastructure/Services/AppDbContext.cs) — applies the converter to every sensitive column
+
+### CSRF protection
+
+Cross-site request forgery is blocked by several independent layers, so no
+single misconfiguration re-opens the attack:
+
+| Layer | What it stops |
+|-------|---------------|
+| **Bearer-token API auth** | All file endpoints and `/auth/logout` require `Authorization: Bearer <jwt>`. The JWT is held in React memory only, and browsers never attach it automatically, so a forged request arrives unauthenticated (401). |
+| **Origin check middleware** | Every state-changing (`POST`/`PUT`/`PATCH`/`DELETE`) `/api` request whose `Origin` (or `Referer`) is not in `Cors:AllowedOrigins` is rejected with 403 before authentication runs, and logged as `CsrfOriginRejected`. This also covers same-site attackers on another port (e.g. `http://localhost:8000`), which `SameSite` cookies do not. |
+| **`SameSite=Strict` refresh cookie** | The `RefreshToken` cookie is `HttpOnly; Secure; SameSite=Strict`, so browsers do not send it on cross-site requests. |
+| **JSON-only token refresh** | `/auth/refresh-token` requires a JSON body containing the user's JWT. HTML forms cannot send `application/json`, a cross-origin `fetch` with JSON triggers a CORS preflight that fails for non-allowlisted origins, and the attacker does not know the JWT. |
+| **Strict CORS allowlist** | Only origins in `Cors:AllowedOrigins` may make credentialed cross-origin calls or read responses. |
+| **Antiforgery tokens** | The server-rendered ASP.NET Identity pages (Razor Pages) validate antiforgery tokens automatically. |
+
+**Implementation:**
+
+- [`CsrfOriginMiddleware`](Backend/Backend/WebApp/Middleware/CsrfOriginMiddleware.cs) — Origin/Referer validation for unsafe API requests
+- [`Program.cs`](Backend/Backend/WebApp/Program.cs) — shares one origin allowlist between CORS and the CSRF check
+- [`AuthController.SetRefreshTokenCookie`](Backend/Backend/WebApp/ApiControllers/AuthController.cs) — refresh cookie flags
+- [`client.ts`](Frontend/src/api/client.ts) — in-memory JWT injected as a Bearer header
+
+**Verification (demonstration attempt):** [`security/csrf-demo/`](security/csrf-demo/)
+contains an automated check and a browser-based attacker page. With the stack
+running (`docker compose up --build`):
+
+```bash
+./security/csrf-demo/csrf-check.sh
+```
+
+```
+Forged cross-site requests (must be 403 — blocked by Origin check):
+  PASS  DELETE file from evil origin                               403
+  PASS  Restore file via form POST from evil                       403
+  PASS  Logout via form POST from evil origin                      403
+  PASS  Refresh token (text/plain) from evil                       403
+  PASS  Same-site other port (http://localhost:8000)               403
+  PASS  Sandboxed iframe (Origin: null)                            403
+
+Legitimate-origin requests without a Bearer token (must be 401 — origin ok, no auth):
+  PASS  DELETE file from app origin, no JWT                        401
+  PASS  Logout from app origin, cookie only                        401
+
+Result: 8 passed, 0 failed
+```
+
+For the in-browser attack, log in at `https://localhost`, then serve the
+attacker page from a different origin and click each attack:
+
+```bash
+cd security/csrf-demo && python3 -m http.server 8000
+# open http://localhost:8000/attacker.html
+```
+
+Hidden form POSTs return 403, JSON/`DELETE` fetches are blocked by the
+browser's CORS check, and the victim stays logged in with their files
+unchanged.
 
 ## Running locally
 
