@@ -6,11 +6,11 @@ requests to the app running in Docker (https://localhost) and check what comes b
 Scripts:
 
 - `attack-tests.sh`: SQL injection, XSS, path traversal, upload limits, JWT tampering,
-  brute force, error messages, headers and refresh tokens (37 checks)
+  file type restriction, brute force, error messages, headers and refresh tokens (43 checks)
 - `csrf-demo/csrf-check.sh`: CSRF (8 checks)
 - `access-control-demo/idor-check.sh`: accessing another user's files (13 checks)
 
-58 checks in total.
+64 checks in total.
 
 To run them, start the app with `docker compose up --build` and then:
 
@@ -41,8 +41,8 @@ attempts for your IP. Registration is limited to 20 per 15 minutes per IP and on
 |------|-------|--------|---------------|
 | XSS-1 | Upload a file named `<script>alert(1)</script>.html` | 400 | FileNameValidator rejects `<`, `>`, quotes etc. |
 | XSS-2 | Upload a file named `<img src=x onerror=alert(1)>.png` | 400 | Same |
-| XSS-3 | Upload an HTML file with a script inside | 201 | Accepted, but it's only stored as encrypted data |
-| XSS-4 | Download it and check Content-Type | application/octet-stream | The browser's original content type isn't used |
+| XSS-3 | Upload an HTML file with a script inside | 400 | `.html` isn't on the file type allowlist |
+| XSS-4 | Upload the same script as `payload.txt` (allowed), download it and check Content-Type | application/octet-stream | The browser's original content type isn't used |
 | XSS-5 | Check Content-Disposition | attachment | File gets saved, not opened in the app's origin |
 | XSS-6 | Check X-Content-Type-Options | nosniff | Set in nginx |
 
@@ -54,12 +54,31 @@ React escaping and the CSP also protect against XSS but aren't tested separately
 
 | Test | Input | Result | Why it's safe |
 |------|-------|--------|---------------|
-| FILE-1 | Filename `../../../etc/passwd` | 201, saved as `passwd` | Path.GetFileName drops the directories, and the file on disk is named by a random GUID anyway |
+| FILE-1 | Filename `../../../etc/passwd.txt` | 201, saved as `passwd.txt` | Path.GetFileName drops the directories, and the file on disk is named by a random GUID anyway |
 | FILE-2 | Filename `..\..\windows\win.ini` | 400 | Backslash isn't allowed |
 | FILE-3 | 300 character filename | 400 | Max is 255 |
 | FILE-4 | Empty file | 400 | |
 | FILE-5 | File just over 25 MB | 413 | Limit is set in nginx, ASP.NET and the controller |
 | FILE-6 | 300 character search term | 400 | Max is 255 |
+
+
+## File type restriction
+
+Only `.pdf .txt .png .jpg .jpeg .gif .docx .xlsx .pptx .zip` are accepted (FileTypeValidator).
+The extension of the cleaned filename has to be on that list and the first bytes of the file
+have to match the extension's signature. `.txt` has no signature, so it is rejected if the first
+8 KB contain a null byte or aren't valid UTF-8. The check runs before encryption, so nothing is
+written to disk or the database. The response is always "File type not allowed." and the
+security log records whether the extension or the signature failed, without the filename.
+
+| Test | Input | Result | Why it's safe |
+|------|-------|--------|---------------|
+| FILE-7 | `evil.html` containing real HTML | 400 | `.html` isn't on the allowlist |
+| FILE-8 | `evil.exe` with an `MZ` header | 400 | `.exe` isn't on the allowlist |
+| FILE-9 | HTML content uploaded as `fake.png` | 400 | Doesn't start with the PNG signature `89 50 4E 47 0D 0A 1A 0A` |
+| FILE-10 | `report.pdf.html` | 400 | Only the last extension counts, and `.html` isn't allowed |
+| FILE-11 | A valid 1x1 PNG | 201 | Allowed extension and matching signature |
+| FILE-12 | A UTF-8 `.txt` file | 201 | No null bytes, valid UTF-8 |
 
 
 ## Authentication and JWT tampering
@@ -153,6 +172,8 @@ These came up while writing and running the tests and are fixed now:
 - Downloads were sent with whatever content type the browser gave at upload. Now always
   application/octet-stream as an attachment.
 - Filenames weren't validated at all. Added FileNameValidator.
+- Any file type could be uploaded, including HTML and executables. Added an extension
+  allowlist with a file signature check (FileTypeValidator).
 - No real upload size limit, and the whole file is kept in memory while encrypting.
   Set 25 MB everywhere.
 - Restore loaded the file first and checked the owner afterwards, and the trash queries
