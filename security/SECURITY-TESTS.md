@@ -91,15 +91,15 @@ security log records whether the extension or the signature failed, without the 
 | AUTH-4 | Unsigned token with `alg: none` | 401 | Only tokens signed with our key are accepted |
 | AUTH-5 | Register a username that already exists | 409 "Registration failed." | Doesn't say the user exists |
 | AUTH-6 | Register with the password `password` | 400 | Identity password policy |
-| AUTH-8 | Register an existing username with the password `password` | Same 400 body as AUTH-6 | The password is checked before the username, so weak-password probes can't tell which usernames exist |
 | AUTH-7 | Login with a nonexistent user vs. a wrong password | Both 401 "Invalid credentials." | Can't tell which usernames exist |
+| AUTH-8 | Register an existing username with the password `password` | Same 400 body as AUTH-6 | The password is checked before the username, so weak-password probes can't tell which usernames exist |
 
 
 ## Brute force
 
 | Test | Input | Result | Why it's safe |
 |------|-------|--------|---------------|
-| BRUTE-1 | 5 wrong passwords, then the right one | 401 | That username is blocked for 15 minutes from this IP only, so an attacker can't lock the real user out. The response looks the same as a wrong password. After 20 failures from any IPs the account is locked for 15 minutes |
+| BRUTE-1 | 5 wrong passwords, then the right one | 401 | That username is blocked for 15 minutes from this IP only. After 20 failures from any IPs the account is locked for 15 minutes, which an attacker can abuse to lock the real user out temporarily. The response looks the same as a wrong password |
 | BRUTE-2 | More than 10 logins in a minute from one IP | 429 | Login rate limit |
 
 
@@ -128,16 +128,16 @@ security log records whether the extension or the signature failed, without the 
 
 ## CSRF (csrf-check.sh)
 
-| Request | Result | Notes |
-|---------|--------|-------|
-| DELETE a file with `Origin: https://evil.example` | 403 | Blocked by CsrfOriginMiddleware |
-| Restore a file with an HTML form from evil.example | 403 | |
-| Logout with a form from evil.example | 403 | |
-| Refresh token as text/plain from evil.example | 403 | text/plain skips the CORS preflight, so this one relies on the origin check |
-| Request from `http://localhost:8000` | 403 | Same site, different port. SameSite cookies don't stop this, the origin check does |
-| Request with `Origin: null` (sandboxed iframe) | 403 | |
-| DELETE from the real frontend origin but without a JWT | 401 | Origin is fine but there's still no login |
-| Logout from the real origin with only the cookie | 401 | The cookie by itself doesn't log you in |
+| Test | Request | Result | Notes |
+|------|---------|--------|-------|
+| CSRF-1 | DELETE a file with `Origin: https://evil.example` | 403 | Blocked by CsrfOriginMiddleware |
+| CSRF-2 | Restore a file with an HTML form from evil.example | 403 | |
+| CSRF-3 | Logout with a form from evil.example | 403 | |
+| CSRF-4 | Refresh token as text/plain from evil.example | 403 | text/plain skips the CORS preflight, so this one relies on the origin check |
+| CSRF-5 | Request from `http://localhost:8000` | 403 | Same site, different port. SameSite cookies don't stop this, the origin check does |
+| CSRF-6 | Request with `Origin: null` (sandboxed iframe) | 403 | |
+| CSRF-7 | DELETE from the real frontend origin but without a JWT | 401 | Origin is fine but there's still no login |
+| CSRF-8 | Logout from the real origin with only the cookie | 401 | The cookie by itself doesn't log you in |
 
 
 ## Accessing other users' files (idor-check.sh)
@@ -145,15 +145,15 @@ security log records whether the extension or the signature failed, without the 
 The script makes two users, Alice and Mallory. Alice uploads a file and Mallory tries to
 do things to it using its ID.
 
-| What Mallory tries | Result |
-|--------------------|--------|
-| Get the file's info | 404 |
-| Download it | 404 |
-| Overwrite it | 404 |
-| Delete it | 404 |
-| Find it in her own file list or search | Not there |
-| Find it in her trash after Alice deletes it | Not there |
-| Restore it | 404 |
+| Test | What Mallory tries | Result |
+|------|--------------------|--------|
+| IDOR-1 | Get the file's info | 404 |
+| IDOR-2 | Download it | 404 |
+| IDOR-3 | Overwrite it | 404 |
+| IDOR-4 | Delete it | 404 |
+| IDOR-5 | Find it in her own file list or search | Not there |
+| IDOR-6 | Find it in her trash after Alice deletes it | Not there |
+| IDOR-7 | Restore it | 404 |
 
 After that, Alice can still restore and download her file (204 / 200) and the contents
 are the same as what she uploaded. A request without a token gets 401.
