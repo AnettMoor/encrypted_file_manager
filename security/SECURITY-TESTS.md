@@ -7,10 +7,10 @@ Scripts:
 
 - `attack-tests.sh`: SQL injection, XSS, path traversal, upload limits, JWT tampering,
   file type restriction, brute force, error messages, headers and refresh tokens (43 checks)
-- `csrf-demo/csrf-check.sh`: CSRF (8 checks)
+- `csrf-demo/csrf-check.sh`: CSRF (12 checks)
 - `access-control-demo/idor-check.sh`: accessing another user's files (13 checks)
 
-64 checks in total.
+68 checks in total.
 
 To run them, start the app with `docker compose up --build` and then:
 
@@ -22,7 +22,7 @@ To run them, start the app with `docker compose up --build` and then:
 
 Don't run `attack-tests.sh` twice within a minute, since the rate limit test uses up the login
 attempts for your IP. Registration is limited to 20 per 15 minutes per IP and one run registers
-7 users, so wait 15 minutes after two runs.
+7 users, so wait 15 minutes after two runs. `csrf-check.sh` registers one user per run.
 
 
 ## SQL injection
@@ -138,6 +138,13 @@ security log records whether the extension or the signature failed, without the 
 | CSRF-6 | Request with `Origin: null` (sandboxed iframe) | 403 | |
 | CSRF-7 | DELETE from the real frontend origin but without a JWT | 401 | Origin is fine but there's still no login |
 | CSRF-8 | Logout from the real origin with only the cookie | 401 | The cookie by itself doesn't log you in |
+| CSRF-9 | Multipart file upload from evil.example | 403 | A form can send multipart without a CORS preflight, so this relies on the origin check |
+| CSRF-10 | Login from evil.example with the attacker's valid credentials (login CSRF) | 403 | Stops an attacker from logging the victim into the attacker's account. The same credentials log in fine from the real origin |
+| CSRF-11 | Registration from evil.example | 403 | |
+| CSRF-12 | Multipart file update (PUT) from evil.example | 403 | |
+
+The origin check runs before the rate limiter, so forged requests don't use up the login or
+registration limits.
 
 
 ## Accessing other users' files (idor-check.sh)
