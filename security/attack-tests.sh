@@ -81,10 +81,12 @@ check XSS-1 "Filename <script>alert(1)</script>.html rejected" 400 \
   "$(req "$USER_JWT" POST /files -F "file=@$TMP/payload.html;filename=<script>alert(1)</script>.html")"
 check XSS-2 "Filename <img src=x onerror=alert(1)>.png rejected" 400 \
   "$(req "$USER_JWT" POST /files -F "file=@$TMP/payload.html;filename=<img src=x onerror=alert(1)>.png")"
-check XSS-3 "HTML file with script content accepted as data"   201 \
+check XSS-3 "HTML file with script content rejected"         400 \
   "$(req "$USER_JWT" POST /files -F "file=@$TMP/payload.html;type=text/html")"
-HTML_ID=$(json_field id < "$TMP/body")
-req "$USER_JWT" GET "/files/$HTML_ID/download" > /dev/null
+# Script content in an allowed type (.txt) is still stored, so check how it is served back.
+req "$USER_JWT" POST /files -F "file=@$TMP/payload.html;filename=payload.txt;type=text/html" > /dev/null
+TXT_ID=$(json_field id < "$TMP/body")
+req "$USER_JWT" GET "/files/$TXT_ID/download" > /dev/null
 check XSS-4 "Download served as application/octet-stream"      "application/octet-stream" "$(header Content-Type)"
 check XSS-5 "Download forced to attachment"                    1 \
   "$(header Content-Disposition | grep -c '^attachment')"
@@ -93,8 +95,8 @@ check XSS-6 "Download has X-Content-Type-Options: nosniff"     nosniff "$(header
 # ── Path traversal / upload validation ───────────────────────────────────────
 echo; echo "Path traversal and upload validation:"
 echo "traversal" > "$TMP/t.txt"
-check FILE-1 "Filename ../../../etc/passwd reduced to basename" "201 passwd" \
-  "$(req "$USER_JWT" POST /files -F "file=@$TMP/t.txt;filename=../../../etc/passwd") $(json_field fileName < "$TMP/body")"
+check FILE-1 "Filename ../../../etc/passwd.txt reduced to basename" "201 passwd.txt" \
+  "$(req "$USER_JWT" POST /files -F "file=@$TMP/t.txt;filename=../../../etc/passwd.txt") $(json_field fileName < "$TMP/body")"
 check FILE-2 "Filename ..\\..\\windows\\win.ini rejected"       400 \
   "$(req "$USER_JWT" POST /files -F "file=@$TMP/t.txt;filename=..\\..\\windows\\win.ini")"
 check FILE-3 "Filename of 300 characters rejected"            400 \
@@ -107,6 +109,30 @@ check FILE-5 "File of 25 MB + 1 KB rejected (DoS)"            413 \
   "$(req "$USER_JWT" POST /files -F "file=@$TMP/big.bin")"
 check FILE-6 "Search term of 300 characters rejected"         400 \
   "$(req "$USER_JWT" GET "/files?search=$(printf 'a%.0s' {1..300})")"
+
+# ── File type restriction ────────────────────────────────────────────────────
+echo; echo "File type restriction:"
+printf '<!DOCTYPE html><html><body><script>alert(1)</script></body></html>\n' > "$TMP/evil.html"
+check FILE-7 "evil.html (real HTML) rejected"                 400 \
+  "$(req "$USER_JWT" POST /files -F "file=@$TMP/evil.html")"
+printf 'MZ\x90\x00\x03\x00\x00\x00' > "$TMP/evil.exe"
+check FILE-8 "evil.exe rejected"                              400 \
+  "$(req "$USER_JWT" POST /files -F "file=@$TMP/evil.exe")"
+check FILE-9 "fake.png containing HTML rejected (signature)"  400 \
+  "$(req "$USER_JWT" POST /files -F "file=@$TMP/evil.html;filename=fake.png")"
+check FILE-10 "Double extension report.pdf.html rejected"     400 \
+  "$(req "$USER_JWT" POST /files -F "file=@$TMP/evil.html;filename=report.pdf.html")"
+python3 -c '
+import sys, struct, zlib
+chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+       + chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00")) + chunk(b"IEND", b""))
+open(sys.argv[1], "wb").write(png)' "$TMP/valid.png"
+check FILE-11 "Valid 1x1 PNG accepted"                        201 \
+  "$(req "$USER_JWT" POST /files -F "file=@$TMP/valid.png;type=image/png")"
+printf 'Meeting notes: \xc3\xbcmlauts and \xe2\x82\xac are valid UTF-8.\n' > "$TMP/notes.txt"
+check FILE-12 "Valid UTF-8 .txt accepted"                     201 \
+  "$(req "$USER_JWT" POST /files -F "file=@$TMP/notes.txt;type=text/plain")"
 
 # ── Authentication / token attacks ───────────────────────────────────────────
 echo; echo "Authentication and token tampering:"

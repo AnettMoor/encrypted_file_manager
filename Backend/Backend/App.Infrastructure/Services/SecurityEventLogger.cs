@@ -91,6 +91,26 @@ public sealed class SecurityEventLogger : ISecurityEventLogger
             fileSizeBytes?.ToString() ?? "unknown");
     }
 
+    public void LogFileUploadRejected(
+        string operation,
+        Guid? fileId,
+        Guid userId,
+        string? correlationId,
+        string sourceIp,
+        string reason)
+    {
+        _logger.LogWarning(
+            "SecurityEvent {EventCategory} {EventType} | UserId={UserId} FileId={FileId} CorrelationId={CorrelationId} SourceIp={SourceIp} Outcome={Outcome} Reason={Reason}",
+            "FileOperation",
+            Sanitize(operation),
+            userId.ToString(),
+            fileId?.ToString() ?? "none",
+            Sanitize(correlationId) ?? "none",
+            Sanitize(sourceIp),
+            "Rejected",
+            Sanitize(reason));
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────
     private static string? Sanitize(string? value)
     {

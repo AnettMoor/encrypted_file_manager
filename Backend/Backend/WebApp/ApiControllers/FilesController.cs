@@ -43,6 +43,32 @@ public class FilesController : ControllerBase
     // Multipart overhead allowance on top of the file itself.
     private const long MaxRequestBytes = MaxUploadBytes + 64 * 1024;
 
+    // Runs the file type allowlist and signature check before anything is encrypted or stored.
+    // Returns null if the type is allowed. The response does not say which check failed;
+    // the reason category goes to the security log only.
+    private async Task<ActionResult?> RejectDisallowedFileTypeAsync(
+        string fileName,
+        Stream content,
+        string operation,
+        Guid? fileId,
+        Guid userId)
+    {
+        var rejection = await FileTypeValidator.ValidateAsync(fileName, content);
+
+        if (rejection == FileTypeRejection.None)
+            return null;
+
+        _securityLogger.LogFileUploadRejected(
+            operation,
+            fileId: fileId,
+            userId: userId,
+            correlationId: CorrelationId,
+            sourceIp: SourceIp,
+            reason: rejection.ToString());
+
+        return BadRequest("File type not allowed.");
+    }
+
     // GET: api/v1/Files
     // GET: api/v1/Files?search=example
     [HttpGet]
@@ -180,9 +206,17 @@ public class FilesController : ControllerBase
         if (fileName == null)
             return BadRequest(fileNameError);
 
+        await using var uploadStream = file.OpenReadStream();
+
+        var typeRejected = await RejectDisallowedFileTypeAsync(
+            fileName, uploadStream, "FileUploadRejected", fileId: null, userId.Value);
+        if (typeRejected != null)
+            return typeRejected;
+
         using var memoryStream = new MemoryStream();
 
-        await file.CopyToAsync(memoryStream);
+        // The type check rewound the stream, so this copies the whole file.
+        await uploadStream.CopyToAsync(memoryStream);
 
         var fileContent = memoryStream.ToArray();
 
@@ -238,9 +272,17 @@ public class FilesController : ControllerBase
         if (fileName == null)
             return BadRequest(fileNameError);
 
+        await using var uploadStream = file.OpenReadStream();
+
+        var typeRejected = await RejectDisallowedFileTypeAsync(
+            fileName, uploadStream, "FileUpdateRejected", fileId: id, userId.Value);
+        if (typeRejected != null)
+            return typeRejected;
+
         using var memoryStream = new MemoryStream();
 
-        await file.CopyToAsync(memoryStream);
+        // The type check rewound the stream, so this copies the whole file.
+        await uploadStream.CopyToAsync(memoryStream);
 
         var fileContent = memoryStream.ToArray();
 

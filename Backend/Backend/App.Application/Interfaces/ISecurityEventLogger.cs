@@ -32,4 +32,14 @@ public interface ISecurityEventLogger
         string sourceIp,
         string outcome,
         long? fileSizeBytes = null);
+
+    // Upload refused before anything was stored. fileId is set when an existing file was
+    // being replaced. Reason is a category only; never pass the filename or content.
+    void LogFileUploadRejected(
+        string operation,
+        Guid? fileId,
+        Guid userId,
+        string? correlationId,
+        string sourceIp,
+        string reason);
 }
