@@ -73,7 +73,7 @@ public class AuditLoggingMiddleware
         // The "before" snapshot must be taken before the request changes the entity.
         // It is only persisted if the request succeeds (which implies the ownership check passed).
         string? oldValues = null;
-        if ((action == "Updated" || action == "Deleted") && entityId != Guid.Empty)
+        if ((action == "Updated" || action == "Deleted" || action == "Purged") && entityId != Guid.Empty)
         {
             oldValues = await auditService.GetEntitySnapshotAsync(entityName, entityId);
         }
@@ -180,14 +180,6 @@ public class AuditLoggingMiddleware
                 }
             }
 
-            // Extract tenant ID from header or context
-            Guid? tenantId = null;
-            var tenantIdHeader = context.Request.Headers["X-Tenant-Id"].FirstOrDefault();
-            if (!string.IsNullOrEmpty(tenantIdHeader) && Guid.TryParse(tenantIdHeader, out var parsedTenant))
-            {
-                tenantId = parsedTenant;
-            }
-
             // Request and response bodies are never persisted: file responses carry the decrypted
             // filename, which must only ever be stored encrypted in the Files table (A04).
             // The response body is read only to find the created entity's ID.
@@ -244,15 +236,18 @@ public class AuditLoggingMiddleware
             ? id
             : Guid.Empty;
 
-        var action = string.Equals(routeAction, "Restore", StringComparison.OrdinalIgnoreCase)
-            ? "Restored"
-            : context.Request.Method.ToUpperInvariant() switch
+        var action = routeAction switch
+        {
+            "Restore" => "Restored",
+            "Purge" or "PurgeAllDeleted" => "Purged",
+            _ => context.Request.Method.ToUpperInvariant() switch
             {
                 "POST" => "Created",
                 "PUT" or "PATCH" => "Updated",
                 "DELETE" => "Deleted",
                 _ => "Unknown"
-            };
+            }
+        };
 
         return (entityName, entityId, action);
     }

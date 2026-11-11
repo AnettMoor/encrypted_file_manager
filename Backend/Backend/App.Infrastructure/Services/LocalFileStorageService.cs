@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using App.Application.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -64,19 +65,37 @@ public class LocalFileStorageService : IFileStorageService
         return bytes;
     }
 
-    public Task DeleteAsync(
+    // Overwrites the ciphertext with random bytes before unlinking the file, so the old blocks
+    // do not keep the ciphertext. Best effort only: SSD wear levelling and copy-on-write file
+    // systems may still keep old copies, which is why the nonce and tag are deleted from the
+    // database as well — without them the remaining ciphertext cannot be decrypted.
+    public async Task DeleteAsync(
         string storageKey,
         CancellationToken ct = default)
     {
         var path = BuildPath(storageKey);
 
-        if (File.Exists(path))
+        if (!File.Exists(path))
+            return;
+
+        await using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None))
         {
-            File.Delete(path);
-            _logger.LogDebug("Deleted encrypted file for storage key {StorageKey}", storageKey);
+            var remaining = stream.Length;
+            var buffer = new byte[64 * 1024];
+
+            while (remaining > 0)
+            {
+                var count = (int)Math.Min(buffer.Length, remaining);
+                RandomNumberGenerator.Fill(buffer.AsSpan(0, count));
+                await stream.WriteAsync(buffer.AsMemory(0, count), ct);
+                remaining -= count;
+            }
+
+            stream.Flush(flushToDisk: true);
         }
 
-        return Task.CompletedTask;
+        File.Delete(path);
+        _logger.LogDebug("Overwrote and deleted encrypted file for storage key {StorageKey}", storageKey);
     }
 
     // ──────────────────────────────────────────────

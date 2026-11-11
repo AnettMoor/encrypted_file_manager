@@ -298,7 +298,6 @@ builder.Services.AddScoped<App.Domain.Contracts.ILoginAttemptRepository, App.Inf
 
 // Register application services
 builder.Services.AddScoped<App.Application.Interfaces.IFileService, App.Application.Services.FileService>();
-builder.Services.AddScoped<App.Application.Interfaces.ITenantService, App.Application.Services.TenantService>();
 builder.Services.AddScoped<App.Application.Interfaces.IAuthService, App.Infrastructure.Services.AuthService>();
 
 // Register infrastructure repositories
@@ -314,19 +313,17 @@ builder.Services.AddScoped<App.Application.Interfaces.IAuditService, App.Infrast
 builder.Services.AddScoped<App.Application.Interfaces.ISecurityEventLogger, SecurityEventLogger>();
 
 // Register encryption service with key from configuration
-var encryptionKey = RequireSecret(builder.Configuration, builder.Environment, "Encryption:Key");
+var encryptionKey = RequireAesKey(builder.Configuration, builder.Environment, "Encryption:Key");
 builder.Services.AddScoped<App.Application.Interfaces.IEncryptionService>(
-    _ => new App.Application.Services.EncryptionService(
-        System.Text.Encoding.UTF8.GetBytes(encryptionKey)));
+    _ => new App.Application.Services.EncryptionService(encryptionKey));
 
 // Register column-level encryption service (Always Encrypted pattern).
 // Singleton because it is stateless — it only holds the Column Master Key.
 // The CMK lives outside the database (environment / key vault), so the database server never has access to it.
 // It has no fallback: it must be its own secret, never the file key or a committed default.
-var columnMasterKey = RequireSecret(builder.Configuration, builder.Environment, "Encryption:ColumnMasterKey");
+var columnMasterKey = RequireAesKey(builder.Configuration, builder.Environment, "Encryption:ColumnMasterKey");
 builder.Services.AddSingleton<App.Application.Interfaces.IColumnEncryptionService>(
-    _ => new App.Application.Services.ColumnEncryptionService(
-        System.Text.Encoding.UTF8.GetBytes(columnMasterKey)));
+    _ => new App.Application.Services.ColumnEncryptionService(columnMasterKey));
 
 // Register file storage service (stores encrypted bytes on local disk)
 builder.Services.AddScoped<App.Application.Interfaces.IFileStorageService, LocalFileStorageService>();
@@ -416,9 +413,6 @@ app.UseRateLimiter();
 
 app.UseAuthentication();
 
-// Tenant resolution must run AFTER authentication so context.User is populated for cookie-based auth
-app.UseTenantResolution();
-
 app.UseAuditLogging();
 
 app.UseAuthorization();
@@ -456,13 +450,44 @@ static string RequireSecret(IConfiguration configuration, IHostEnvironment envir
         throw new InvalidOperationException(
             $"Configuration value '{key}' must be set to a secret of at least 32 bytes.");
 
-    string[] placeholderMarkers = ["dev-only", "changeme"];
-    if (!environment.IsDevelopment() &&
-        placeholderMarkers.Any(marker => value.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+    if (!environment.IsDevelopment() && IsPlaceholder(value))
         throw new InvalidOperationException(
             $"Configuration value '{key}' is a development or example placeholder. Set a real secret.");
 
     return value;
+}
+
+// Reads an AES-256 key given as Base64 (openssl rand -base64 32). It must decode to exactly
+// 32 random bytes, so the key carries the full 256 bits instead of the 128 bits of entropy a
+// 32-character hex or text string would. Outside Development, keys that decode to a known
+// placeholder (the dev defaults) are rejected as well.
+static byte[] RequireAesKey(IConfiguration configuration, IHostEnvironment environment, string key)
+{
+    byte[] bytes;
+    try
+    {
+        bytes = Convert.FromBase64String(configuration[key] ?? string.Empty);
+    }
+    catch (FormatException)
+    {
+        bytes = [];
+    }
+
+    if (bytes.Length != 32)
+        throw new InvalidOperationException(
+            $"Configuration value '{key}' must be a Base64-encoded key of exactly 32 bytes (openssl rand -base64 32).");
+
+    if (!environment.IsDevelopment() && IsPlaceholder(Encoding.UTF8.GetString(bytes)))
+        throw new InvalidOperationException(
+            $"Configuration value '{key}' is a development or example placeholder. Set a real secret.");
+
+    return bytes;
+}
+
+static bool IsPlaceholder(string value)
+{
+    string[] placeholderMarkers = ["dev-only", "changeme"];
+    return placeholderMarkers.Any(marker => value.Contains(marker, StringComparison.OrdinalIgnoreCase));
 }
 
 static void SetupAppData(IApplicationBuilder app, IWebHostEnvironment env, IConfiguration configuration)

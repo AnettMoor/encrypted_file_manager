@@ -72,6 +72,8 @@ check "Alice deletes her file"            204 "$(req "$ALICE"   DELETE "/files/$
 req "$MALLORY" GET /files/deleted > /dev/null
 check "Mallory's trash excludes it"       0 "$(grep -c "$FILE_ID" "$TMP/body")"
 check "Mallory restores Alice's file"     404 "$(req "$MALLORY" POST   "/files/$FILE_ID/restore")"
+check "Mallory purges Alice's file"       404 "$(req "$MALLORY" DELETE "/files/$FILE_ID/permanent")"
+check "Mallory empties her own trash"     204 "$(req "$MALLORY" DELETE "/files/deleted")"
 check "Alice restores her own file"       204 "$(req "$ALICE"   POST   "/files/$FILE_ID/restore")"
 
 echo
@@ -79,6 +81,14 @@ echo "Alice's file is intact:"
 check "Alice downloads her file"          200 "$(req "$ALICE" GET "/files/$FILE_ID/download")"
 check "Contents unchanged"                0   "$(cmp -s "$TMP/body" "$TMP/alice-secret.txt"; echo $?)"
 check "No token at all"                   401 "$(req "" GET "/files/$FILE_ID")"
+
+echo
+echo "Alice permanently deletes her file:"
+check "Purge refused while not in trash"  404 "$(req "$ALICE" DELETE "/files/$FILE_ID/permanent")"
+check "Alice deletes her file"            204 "$(req "$ALICE" DELETE "/files/$FILE_ID")"
+check "Alice purges it from the trash"    204 "$(req "$ALICE" DELETE "/files/$FILE_ID/permanent")"
+check "Download after purge"              404 "$(req "$ALICE" GET    "/files/$FILE_ID/download")"
+check "Restore after purge"               404 "$(req "$ALICE" POST   "/files/$FILE_ID/restore")"
 
 echo
 echo "Result: $pass passed, $fail failed"

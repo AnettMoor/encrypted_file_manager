@@ -44,8 +44,29 @@ export const filesApi = {
         URL.revokeObjectURL(url)
     },
 
-    // DELETE by GUID id
+    // DELETE by GUID id — soft delete, moves the file to the trash
     async deleteFile(id: string): Promise<void> {
         await apiClient.delete(`/${BASE_PATH}/${id}`)
+    },
+
+    // GET /deleted — files in the trash
+    async getDeletedFiles(): Promise<FileResponseDto[]> {
+        const response = await apiClient.get<FileResponseDto[]>(`/${BASE_PATH}/deleted`)
+        return response.data
+    },
+
+    // POST /{id}/restore — move a file back out of the trash
+    async restoreFile(id: string): Promise<void> {
+        await apiClient.post(`/${BASE_PATH}/${id}/restore`)
+    },
+
+    // DELETE /{id}/permanent — permanently delete a file in the trash
+    async purgeFile(id: string): Promise<void> {
+        await apiClient.delete(`/${BASE_PATH}/${id}/permanent`)
+    },
+
+    // DELETE /deleted — permanently delete everything in the trash
+    async emptyTrash(): Promise<void> {
+        await apiClient.delete(`/${BASE_PATH}/deleted`)
     },
 }   

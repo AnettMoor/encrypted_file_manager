@@ -48,8 +48,6 @@ public class AppDbContext : IdentityDbContext<
         _columnEncryption = null;
     }
 
-    public Guid? TenantId { get; set; }
-
     // Application / Identity
     public virtual DbSet<AppRefreshToken> RefreshTokens { get; set; } = default!;
 
@@ -57,7 +55,6 @@ public class AppDbContext : IdentityDbContext<
     public virtual DbSet<FileEntity> Files { get; set; } = default!;
     public virtual DbSet<AuditLog> AuditLogs { get; set; } = default!;
     public virtual DbSet<LoginAttempt> LoginAttempts { get; set; } = default!;
-    public virtual DbSet<EncryptionKey> EncryptionKeys { get; set; } = default!;
 
     // ASP.NET Core Data Protection
     public virtual DbSet<DataProtectionKey> DataProtectionKeys { get; set; } = default!;

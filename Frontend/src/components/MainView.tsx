@@ -17,6 +17,9 @@ function MainView() {
   const [deleting, setDeleting] = useState<string | null>(null) // stores the id being deleted
   const [downloading, setDownloading] = useState<string | null>(null) // stores the id being downloaded
 
+  const [trash, setTrash] = useState<FileResponseDto[]>([])
+  const [trashBusy, setTrashBusy] = useState<string | null>(null) // id being restored/purged, or 'all'
+
   // Track the selected file so we can show its name and offer a clear button
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
 
@@ -26,8 +29,9 @@ function MainView() {
     setLoading(true)
     setError(null)
     try {
-      const data = await filesApi.getFiles()
+      const [data, deleted] = await Promise.all([filesApi.getFiles(), filesApi.getDeletedFiles()])
       setFiles(data)
+      setTrash(deleted)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load files')
     } finally {
@@ -95,11 +99,49 @@ function MainView() {
     setDeleting(id)
     try {
       await filesApi.deleteFile(id)
-      setFiles(prev => prev.filter(f => f.id !== id))
+      await fetchFiles()
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Delete failed')
     } finally {
       setDeleting(null)
+    }
+  }
+
+  async function handleRestore(id: string) {
+    setTrashBusy(id)
+    try {
+      await filesApi.restoreFile(id)
+      await fetchFiles()
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Restore failed')
+    } finally {
+      setTrashBusy(null)
+    }
+  }
+
+  async function handlePurge(id: string, fileName: string) {
+    if (!confirm(`Permanently delete "${fileName}"? This cannot be undone.`)) return
+    setTrashBusy(id)
+    try {
+      await filesApi.purgeFile(id)
+      setTrash(prev => prev.filter(f => f.id !== id))
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Permanent delete failed')
+    } finally {
+      setTrashBusy(null)
+    }
+  }
+
+  async function handleEmptyTrash() {
+    if (!confirm(`Permanently delete all ${trash.length} file(s) in the trash? This cannot be undone.`)) return
+    setTrashBusy('all')
+    try {
+      await filesApi.emptyTrash()
+      setTrash([])
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Emptying the trash failed')
+    } finally {
+      setTrashBusy(null)
     }
   }
 
@@ -237,6 +279,47 @@ function MainView() {
           </div>
         )}
       </section>
+
+      {/*  Trash  */}
+      {!loading && !error && trash.length > 0 && (
+        <section style={{ marginTop: '2rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <h3 style={{ margin: 0 }}>Trash</h3>
+            <button onClick={handleEmptyTrash} disabled={trashBusy !== null} style={btnStyle('danger')}>
+              {trashBusy === 'all' ? '…' : 'Empty trash'}
+            </button>
+          </div>
+          <div style={{ maxHeight: '300px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: '6px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <tbody>
+                {trash.map(file => (
+                  <tr key={file.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                    <td style={tdStyle}>{file.fileName}</td>
+                    <td style={{ ...tdStyle, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <span style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                        <button
+                          onClick={() => handleRestore(file.id)}
+                          disabled={trashBusy !== null}
+                          style={btnStyle('secondary')}
+                        >
+                          {trashBusy === file.id ? '…' : 'Restore'}
+                        </button>
+                        <button
+                          onClick={() => handlePurge(file.id, file.fileName)}
+                          disabled={trashBusy !== null}
+                          style={btnStyle('danger')}
+                        >
+                          Delete permanently
+                        </button>
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </main>
   )
 }

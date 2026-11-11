@@ -13,7 +13,7 @@ namespace App.Infrastructure.Migrations
 {
     [DbContext(typeof(AppDbContext))]
     [Migration("20260930072624_InitialCreate")]
-    partial class InitialCreate
+    partial class DropUserFirstAndLastName
     {
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
         {

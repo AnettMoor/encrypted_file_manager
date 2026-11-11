@@ -94,7 +94,7 @@ and decryption happen entirely inside the .NET application process (the
 
 **Key hierarchy (mirrors Always Encrypted):**
 
-- **Column Master Key (CMK)** — a 32-byte AES-256 key stored *outside* the
+- **Column Master Key (CMK)** — a random 32-byte AES-256 key (Base64-encoded) stored *outside* the
   database in `Encryption:ColumnMasterKey` (the `COLUMN_MASTER_KEY` environment
   variable or a key vault, never `appsettings.json`).  The database server never has access to it.
 - **Column Encryption Key (CEK)** — a fresh 12-byte random nonce is
@@ -197,8 +197,8 @@ unchanged.
    JWT_KEY=<a_random_32+_byte_secret>
    JWT_ISSUER=EncryptedFileManager
    JWT_AUDIENCE=EncryptedFileManagerUsers
-   ENCRYPTION_KEY=<a_random_32_byte_key>
-   COLUMN_MASTER_KEY=<a_different_random_32_byte_key>
+   ENCRYPTION_KEY=<output of: openssl rand -base64 32>
+   COLUMN_MASTER_KEY=<a different output of: openssl rand -base64 32>
    ```
 
 2. Generate a self-signed TLS certificate for `localhost` (one-time setup):
@@ -254,7 +254,8 @@ docker compose up postgres
 cd Backend/Backend/WebApp
 dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Database=securefilemanager;Username=postgres;Password=<your_password>"
 dotnet user-secrets set "JWT:Key" "<a_random_32+_byte_secret>"
-dotnet user-secrets set "Encryption:Key" "<a_random_32_byte_key>"
+dotnet user-secrets set "Encryption:Key" "$(openssl rand -base64 32)"
+dotnet user-secrets set "Encryption:ColumnMasterKey" "$(openssl rand -base64 32)"
 dotnet ef database update
 dotnet dev-certs https --trust
 dotnet run

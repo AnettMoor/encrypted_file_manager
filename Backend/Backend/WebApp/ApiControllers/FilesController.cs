@@ -401,4 +401,69 @@ public class FilesController : ControllerBase
             return NotFound();
         }
     }
+
+    // DELETE: api/v1/Files/{id}/permanent
+    // Secure deletion of a file in the trash: the encrypted bytes are overwritten and removed
+    // from disk, and the database row with its nonce and tag is deleted. Cannot be undone.
+    [HttpDelete("{id:guid}/permanent")]
+    public async Task<IActionResult> Purge(Guid id)
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return Unauthorized();
+
+        try
+        {
+            await _fileService.PurgeAsync(id, userId.Value);
+
+            _securityLogger.LogFileOperation(
+                "FilePurged",
+                fileId: id,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Success");
+
+            return NoContent();
+        }
+        catch (InvalidOperationException)
+        {
+            _securityLogger.LogFileOperation(
+                "FileAccessDenied",
+                fileId: id,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Denied");
+
+            return NotFound();
+        }
+    }
+
+    // DELETE: api/v1/Files/deleted
+    // Empties the trash: permanently deletes every soft-deleted file of the current user.
+    [HttpDelete("deleted")]
+    public async Task<IActionResult> PurgeAllDeleted()
+    {
+        var userId = GetCurrentUserId();
+
+        if (userId == null)
+            return Unauthorized();
+
+        var purgedIds = await _fileService.PurgeAllDeletedAsync(userId.Value);
+
+        foreach (var purgedId in purgedIds)
+        {
+            _securityLogger.LogFileOperation(
+                "FilePurged",
+                fileId: purgedId,
+                userId: userId.Value,
+                correlationId: CorrelationId,
+                sourceIp: SourceIp,
+                outcome: "Success");
+        }
+
+        return NoContent();
+    }
 }

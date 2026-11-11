@@ -115,8 +115,10 @@ public class AuditService : IAuditService
             {
                 case "FileEntity":
                     // Untracked: the snapshot is taken before the request's own service code
-                    // loads and modifies the same row in this DbContext.
+                    // loads and modifies the same row in this DbContext. Trashed files are
+                    // included so a purge records what was permanently deleted.
                     entity = await _dbContext.Files
+                        .IgnoreQueryFilters()
                         .AsNoTracking()
                         .FirstOrDefaultAsync(f => f.Id == entityId);
                     break;

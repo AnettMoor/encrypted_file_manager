@@ -53,5 +53,14 @@ public class FileRepository
             .AsTracking()
             .SingleOrDefaultAsync(x => x.Id == id && x.AppUserId == appUserId && x.DeletedAt != null);
     }
+
+    public async Task<List<FileEntity>> GetAllDeletedTrackingAsync(Guid appUserId)
+    {
+        return await RepositoryDbSet
+            .IgnoreQueryFilters()
+            .AsTracking()
+            .Where(x => x.AppUserId == appUserId && x.DeletedAt != null)
+            .ToListAsync();
+    }
 }
 

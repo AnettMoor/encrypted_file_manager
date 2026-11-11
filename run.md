@@ -33,14 +33,15 @@ JWT_KEY=$(openssl rand -base64 48)
 JWT_ISSUER=EncryptedFileManager
 JWT_AUDIENCE=EncryptedFileManagerUsers
 
-ENCRYPTION_KEY=$(openssl rand -hex 16)
-COLUMN_MASTER_KEY=$(openssl rand -hex 16)
+ENCRYPTION_KEY=$(openssl rand -base64 32)
+COLUMN_MASTER_KEY=$(openssl rand -base64 32)
 EOF
 ```
 
-> **Important:** The API refuses to start if `JWT_KEY`, `ENCRYPTION_KEY` or `COLUMN_MASTER_KEY`
-> is missing, shorter than 32 bytes, or a placeholder (`dev-only…`, `changeme…`).
-> `ENCRYPTION_KEY` and `COLUMN_MASTER_KEY` must be **exactly 32 characters** (`openssl rand -hex 16`).
+> **Important:** The API refuses to start if `JWT_KEY` is missing, shorter than 32 bytes, or a
+> placeholder (`dev-only…`, `changeme…`). `ENCRYPTION_KEY` and `COLUMN_MASTER_KEY` must be
+> **Base64 strings that decode to exactly 32 random bytes** (`openssl rand -base64 32`), giving
+> full 256-bit AES keys.
 > Never commit the `.env` file — it is already listed in `.gitignore`.
 
 ---
@@ -123,7 +124,9 @@ docker compose down -v
 | Symptom | Fix |
 |---------|-----|
 | `nginx: [emerg] cannot load certificate` | The `nginx/certs/localhost.crt` or `.key` file is missing — repeat Step 3. |
-| `ENCRYPTION_KEY` / `JWT_KEY` errors on startup | The key in `.env` is shorter than 32 characters — use a longer value. |
+| `JWT_KEY` error on startup | The key in `.env` is shorter than 32 bytes — use a longer value. |
+| `ENCRYPTION_KEY` / `COLUMN_MASTER_KEY` error on startup | The key is not Base64 for exactly 32 bytes — regenerate it with `openssl rand -base64 32`. |
+| `CryptographicException` after changing keys | Data encrypted with the old keys cannot be decrypted — reset the volumes with `docker compose down -v`. |
 | Port 80 or 443 already in use | Stop any local web server (e.g. Apache, another Nginx) or change the host ports in `docker-compose.yml`. |
 | Database connection refused | PostgreSQL container may still be starting — wait a few seconds and check `docker compose logs postgres`. |
 | Changes to source code not reflected | Re-run `docker compose up --build` to rebuild the images. |

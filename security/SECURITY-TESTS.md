@@ -161,9 +161,15 @@ do things to it using its ID.
 | IDOR-5 | Find it in her own file list or search | Not there |
 | IDOR-6 | Find it in her trash after Alice deletes it | Not there |
 | IDOR-7 | Restore it | 404 |
+| IDOR-8 | Permanently delete it from Alice's trash, then empty her own trash | 404, and Alice's file survives |
 
 After that, Alice can still restore and download her file (204 / 200) and the contents
 are the same as what she uploaded. A request without a token gets 401.
+
+Finally the script checks secure deletion (DEL-1): a file that is not in the trash cannot
+be purged (404). Once Alice deletes it and purges it from the trash (204), download and
+restore both return 404, because the encrypted file on disk has been overwritten and
+removed and its database row, including the nonce and tag, is gone.
 
 All file queries filter on the file ID and the user ID from the JWT, so Mallory's
 queries just don't find anything. It returns 404 instead of 403 so she can't tell whether

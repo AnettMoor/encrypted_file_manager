@@ -236,6 +236,47 @@ public class FileService : IFileService
         await _fileRepository.SaveChangesAsync();
     }
 
+    // Only files already in the trash can be purged. The file on disk is removed before the row,
+    // so a failed save leaves the row in the trash and the purge can simply be repeated,
+    // instead of leaving ciphertext on disk that nothing points to.
+    public async Task PurgeAsync(
+        Guid id,
+        Guid appUserId)
+    {
+        var file =
+            await _fileRepository.GetDeletedByIdTrackingAsync(id, appUserId);
+
+        if (file == null)
+        {
+            throw new InvalidOperationException(
+                "File not found or not deleted");
+        }
+
+        await _fileStorageService.DeleteAsync(file.StorageKey);
+
+        _fileRepository.Remove(file);
+
+        await _fileRepository.SaveChangesAsync();
+    }
+
+    public async Task<IReadOnlyList<Guid>> PurgeAllDeletedAsync(
+        Guid appUserId)
+    {
+        var files =
+            await _fileRepository.GetAllDeletedTrackingAsync(appUserId);
+
+        foreach (var file in files)
+        {
+            await _fileStorageService.DeleteAsync(file.StorageKey);
+
+            _fileRepository.Remove(file);
+        }
+
+        await _fileRepository.SaveChangesAsync();
+
+        return files.Select(f => f.Id).ToList();
+    }
+
     public async Task<(byte[] DecryptedBytes, string ContentType, string FileName)?> DownloadAsync(
         Guid id,
         Guid appUserId)

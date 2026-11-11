@@ -18,7 +18,7 @@ public interface IFileStorageService
     Task<byte[]?> ReadAsync(string storageKey, CancellationToken ct = default);
 
     /// <summary>
-    /// Deletes the stored file bytes for the given key.
+    /// Overwrites and permanently deletes the stored file bytes for the given key.
     /// </summary>
     Task DeleteAsync(string storageKey, CancellationToken ct = default);
 }

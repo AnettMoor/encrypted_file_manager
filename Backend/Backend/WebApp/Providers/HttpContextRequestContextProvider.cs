@@ -24,28 +24,4 @@ public class HttpContextRequestContextProvider : IRequestContextProvider
     {
         return _httpContextAccessor.HttpContext?.Request.Headers[headerName].FirstOrDefault();
     }
-
-    public string? GetCookieValue(string cookieName)
-    {
-        return _httpContextAccessor.HttpContext?.Request.Cookies[cookieName];
-    }
-
-    public void SetCookie(string name, string value, int expiryDays = 30, bool httpOnly = true)
-    {
-        var context = _httpContextAccessor.HttpContext;
-        if (context != null)
-        {
-            context.Response.Cookies.Append(name, value, new CookieOptions
-            {
-                Expires = DateTimeOffset.Now.AddDays(expiryDays),
-                HttpOnly = httpOnly,
-                SameSite = SameSiteMode.Lax
-            });
-        }
-    }
-
-    public string? GetRequestPath()
-    {
-        return _httpContextAccessor.HttpContext?.Request.Path.Value;
-    }
 }
