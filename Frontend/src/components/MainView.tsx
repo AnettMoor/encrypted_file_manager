@@ -5,6 +5,9 @@ import type { FileResponseDto } from '../types/file'
 // Must match FilesController.MaxUploadBytes on the backend
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
+// Must match FileNameValidator.MaxLength on the backend (longer search terms are rejected)
+const MAX_SEARCH_LENGTH = 255
+
 function MainView() {
   const [files, setFiles] = useState<FileResponseDto[]>([])
   const [loading, setLoading] = useState(true)
@@ -23,25 +26,42 @@ function MainView() {
   // Track the selected file so we can show its name and offer a clear button
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
 
+  // Raw input value, and the debounced term that is actually sent to the server
+  const [searchInput, setSearchInput] = useState('')
+  const [searchTerm, setSearchTerm] = useState('')
+
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  async function fetchFiles() {
-    setLoading(true)
+  // Incremented per fetch so responses from superseded requests are ignored
+  const latestRequest = useRef(0)
+
+  async function fetchFiles(showLoading = true) {
+    const requestId = ++latestRequest.current
+    if (showLoading) setLoading(true)
     setError(null)
     try {
-      const [data, deleted] = await Promise.all([filesApi.getFiles(), filesApi.getDeletedFiles()])
+      const [data, deleted] = await Promise.all([filesApi.getFiles(searchTerm), filesApi.getDeletedFiles()])
+      if (requestId !== latestRequest.current) return
       setFiles(data)
       setTrash(deleted)
     } catch (err: unknown) {
+      if (requestId !== latestRequest.current) return
       setError(err instanceof Error ? err.message : 'Failed to load files')
     } finally {
-      setLoading(false)
+      if (requestId === latestRequest.current) setLoading(false)
     }
   }
 
   useEffect(() => {
-    fetchFiles()
-  }, [])
+    const timer = setTimeout(() => setSearchTerm(searchInput.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [searchInput])
+
+  // loading starts out true, so the initial load still shows "Loading…";
+  // later searches keep the current list visible until results arrive
+  useEffect(() => {
+    fetchFiles(false)
+  }, [searchTerm])
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     setSelectedFile(e.target.files?.[0] ?? null)
@@ -232,13 +252,38 @@ function MainView() {
 
       {/*  File list  */}
       <section>
-        <h3 style={{ margin: '0 0 0.75rem' }}>Files</h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
+          <h3 style={{ margin: 0 }}>Files</h3>
+          <input
+            type="search"
+            value={searchInput}
+            onChange={e => setSearchInput(e.target.value)}
+            placeholder="Search by name…"
+            aria-label="Search files by name"
+            maxLength={MAX_SEARCH_LENGTH}
+            style={{
+              flex: '0 1 240px',
+              minWidth: '160px',
+              boxSizing: 'border-box',
+              height: '2rem',
+              padding: '0 0.6rem',
+              border: '1px solid var(--border)',
+              borderRadius: '4px',
+              fontSize: '0.8rem',
+              fontFamily: 'inherit',
+              color: 'var(--text-h)',
+              background: 'var(--code-bg)',
+            }}
+          />
+        </div>
 
         {loading && <p>Loading…</p>}
         {error   && <p style={{ color: 'red' }}>{error}</p>}
 
         {!loading && !error && files.length === 0 && (
-          <p style={{ color: 'var(--text)' }}>No files yet. Upload one above.</p>
+          <p style={{ color: 'var(--text)' }}>
+            {searchTerm ? `No files match "${searchTerm}".` : 'No files yet. Upload one above.'}
+          </p>
         )}
 
         {!loading && !error && files.length > 0 && (

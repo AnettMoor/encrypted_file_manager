@@ -5,9 +5,11 @@ const BASE_PATH = 'files'
 
 export const filesApi = {
     
-    // GET
-    async getFiles(): Promise<FileResponseDto[]> {
-        const response = await apiClient.get<FileResponseDto[]>(`/${BASE_PATH}`)
+    // GET — optional search filters by file name (case-insensitive, matched server-side)
+    async getFiles(search?: string): Promise<FileResponseDto[]> {
+        const response = await apiClient.get<FileResponseDto[]>(`/${BASE_PATH}`, {
+            params: search ? { search } : undefined,
+        })
         return response.data
     },
 
