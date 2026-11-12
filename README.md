@@ -260,14 +260,3 @@ dotnet ef database update
 dotnet dev-certs https --trust
 dotnet run
 ```
-
-### Notes
-
-- Never commit real secrets, connection strings, JWT signing keys, or a
-  populated `.env` file to this repository. `.env` is listed in
-  `.gitignore`; only `.env.example` (with placeholder values) is committed.
-- The database schema is created and updated via EF Core migrations, added
-  starting at Checkpoint 2.
-- In production, container images would run with `RequireHttpsMetadata =
-  true`, a properly issued TLS certificate, and secrets injected via the
-  deployment environment rather than `.env`.
