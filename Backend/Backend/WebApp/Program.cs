@@ -196,6 +196,33 @@ builder.Services.AddRateLimiter(options =>
     // Return 429 Too Many Requests with a generic message (A02: Security Misconfiguration)
     options.OnRejected = async (context, cancellationToken) =>
     {
+        // Log every rejection (A09): a burst of 429s on login is what a brute-force attempt looks like.
+        var httpContext = context.HttpContext;
+        var securityLogger = httpContext.RequestServices.GetRequiredService<ISecurityEventLogger>();
+        var sourceIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var policyName = httpContext.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
+
+        if (policyName == "LoginPolicy")
+        {
+            securityLogger.LogAuthEvent(
+                "LoginFailure",
+                userId: null,
+                correlationId: httpContext.GetCorrelationId(),
+                sourceIp: sourceIp,
+                outcome: "Failure",
+                detail: "RateLimited");
+        }
+        else
+        {
+            securityLogger.LogAccessControlFailure(
+                resource: $"{httpContext.Request.Method} {httpContext.Request.Path}",
+                userId: null,
+                correlationId: httpContext.GetCorrelationId(),
+                sourceIp: sourceIp,
+                statusCode: StatusCodes.Status429TooManyRequests,
+                reason: policyName != null ? $"RateLimited: {policyName}" : "RateLimited");
+        }
+
         context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
         await context.HttpContext.Response.WriteAsJsonAsync(
             new { message = "Too many requests. Please try again later." },

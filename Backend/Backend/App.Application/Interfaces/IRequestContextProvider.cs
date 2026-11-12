@@ -8,4 +8,7 @@ public interface IRequestContextProvider
     
     // Gets a request header value.
     string? GetHeaderValue(string headerName);
+
+    // Gets the correlation ID assigned to the current request (client-supplied or generated).
+    string? GetCorrelationId();
 }

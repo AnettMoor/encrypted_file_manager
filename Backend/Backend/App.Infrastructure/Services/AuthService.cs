@@ -65,7 +65,7 @@ public class AuthService : App.Application.Interfaces.IAuthService
         string username, string password, int expiresInSeconds)
     {
         var sourceIp = _requestContext.GetClientIpAddress() ?? "unknown";
-        var correlationId = _requestContext.GetHeaderValue(HttpHeaders.CorrelationId);
+        var correlationId = _requestContext.GetCorrelationId();
 
         // Validate the password BEFORE checking whether the username exists. Otherwise a weak
         // password gives 400 for new usernames and 409 for existing ones, which lets anyone
@@ -166,7 +166,7 @@ public class AuthService : App.Application.Interfaces.IAuthService
     public async Task<JwtAuthResult> LoginAsync(string username, string password, int expiresInSeconds)
     {
         var sourceIp = _requestContext.GetClientIpAddress() ?? "unknown";
-        var correlationId = _requestContext.GetHeaderValue(HttpHeaders.CorrelationId);
+        var correlationId = _requestContext.GetCorrelationId();
 
         // Keyed on the submitted name (not the user ID) so unknown and existing usernames are
         // throttled identically and the throttle itself does not reveal which accounts exist.
@@ -289,7 +289,7 @@ public class AuthService : App.Application.Interfaces.IAuthService
     public async Task<JwtAuthResult> RefreshTokenAsync(string jwt, string refreshToken, int expiresInSeconds)
     {
         var sourceIp = _requestContext.GetClientIpAddress() ?? "unknown";
-        var correlationId = _requestContext.GetHeaderValue(HttpHeaders.CorrelationId);
+        var correlationId = _requestContext.GetCorrelationId();
 
         // Parse JWT — do NOT log the JWT string itself
         JwtSecurityToken? jwtToken;
@@ -449,7 +449,7 @@ public class AuthService : App.Application.Interfaces.IAuthService
     public async Task<LogoutResult> LogoutAsync(Guid userId, string refreshToken)
     {
         var sourceIp = _requestContext.GetClientIpAddress() ?? "unknown";
-        var correlationId = _requestContext.GetHeaderValue(HttpHeaders.CorrelationId);
+        var correlationId = _requestContext.GetCorrelationId();
 
         // Do NOT log the token value
         var deleteCount = await _refreshTokenRepo.RevokeAsync(userId, refreshToken);

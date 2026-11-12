@@ -1,5 +1,6 @@
 using App.Application.Interfaces;
 using Microsoft.AspNetCore.Http;
+using WebApp.Middleware;
 
 namespace WebApp.Providers;
 
@@ -23,5 +24,12 @@ public class HttpContextRequestContextProvider : IRequestContextProvider
     public string? GetHeaderValue(string headerName)
     {
         return _httpContextAccessor.HttpContext?.Request.Headers[headerName].FirstOrDefault();
+    }
+
+    // Read from HttpContext.Items rather than the request header: CorrelationIdMiddleware
+    // generates an ID when the client sends none, and only the Items value has it.
+    public string? GetCorrelationId()
+    {
+        return _httpContextAccessor.HttpContext?.GetCorrelationId();
     }
 }

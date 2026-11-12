@@ -4,6 +4,7 @@ using Base.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using WebApp.Filters;
 using WebApp.Middleware;
 
 namespace WebApp.ApiControllers;
@@ -66,6 +67,7 @@ public class AuthController : ControllerBase
     // Rate-limited to 10 requests per minute per IP (A07: Authentication Failures)
     [HttpPost("login")]
     [EnableRateLimiting("LoginPolicy")]
+    [LogInvalidLoginRequest]
     public async Task<ActionResult<JwtResponseDto>> Login(
         [FromBody] RegisterRequestDto.LoginRequestDto dto)
     {
